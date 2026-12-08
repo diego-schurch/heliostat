@@ -36,7 +36,7 @@ defmodule Heliostat.DTLSServerTest do
   end
 
   defp receivers(server) do
-    server |> Server.receiver_pool() |> Supervisor.which_children()
+    server |> Server.listener_pool() |> Supervisor.which_children()
   end
 
   test "opens one listen socket and starts num_acceptors receivers" do

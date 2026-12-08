@@ -17,9 +17,9 @@ defmodule Heliostat.Server do
   @spec handler_supervisor(Supervisor.supervisor()) :: pid()
   def handler_supervisor(server), do: child(server, :handler_supervisor)
 
-  @doc "Returns the pid of the server's `Heliostat.ReceiverPoolSupervisor`."
-  @spec receiver_pool(Supervisor.supervisor()) :: pid()
-  def receiver_pool(server), do: child(server, Heliostat.ReceiverPoolSupervisor)
+  @doc "Returns the pid of the server's `Heliostat.ListenerPoolSupervisor`."
+  @spec listener_pool(Supervisor.supervisor()) :: pid()
+  def listener_pool(server), do: child(server, Heliostat.ListenerPoolSupervisor)
 
   @impl Supervisor
   def init(%Heliostat.ServerConfig{} = config) do
@@ -34,7 +34,7 @@ defmodule Heliostat.Server do
       Supervisor.child_spec({DynamicSupervisor, strategy: :one_for_one},
         id: :handler_supervisor
       ),
-      {Heliostat.ReceiverPoolSupervisor, {self(), config}}
+      {Heliostat.ListenerPoolSupervisor, {self(), config}}
     ]
 
     Supervisor.init(children, strategy: :rest_for_one)

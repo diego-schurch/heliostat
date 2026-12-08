@@ -1,4 +1,4 @@
-defmodule Heliostat.ReceiverPoolSupervisorTest do
+defmodule Heliostat.ListenerPoolSupervisorTest do
   use ExUnit.Case, async: true
 
   alias Heliostat.{Server, SocketPool}
@@ -15,7 +15,7 @@ defmodule Heliostat.ReceiverPoolSupervisorTest do
   end
 
   defp receivers(server) do
-    server |> Server.receiver_pool() |> Supervisor.which_children()
+    server |> Server.listener_pool() |> Supervisor.which_children()
   end
 
   test "starts one receiver per socket" do

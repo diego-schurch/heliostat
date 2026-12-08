@@ -54,9 +54,9 @@ defmodule Heliostat.ServerConfig do
     end
   end
 
-  @doc "Receivers to start: one per UDP socket, or `num_acceptors` for DTLS."
-  @spec num_receivers(t()) :: pos_integer()
-  def num_receivers(%__MODULE__{} = config) do
+  @doc "Listeners to start: a receiver per UDP socket, or `num_acceptors` for DTLS."
+  @spec num_listeners(t()) :: pos_integer()
+  def num_listeners(%__MODULE__{} = config) do
     if config.transport_module.connection_oriented?() do
       config.num_acceptors
     else

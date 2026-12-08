@@ -1,6 +1,8 @@
 defmodule Heliostat.Receiver do
   @moduledoc false
-  # Loops on a pool socket: recv for UDP (one per socket), accept for DTLS
+  # Connectionless transports (UDP): reads packets from one socket and sends
+  # each to its client's handler. One receiver per socket, since a second
+  # concurrent recv gets :ealready
 
   use Task, restart: :permanent
 
@@ -18,52 +20,7 @@ defmodule Heliostat.Receiver do
     socket = server |> Heliostat.Server.socket_pool() |> SocketPool.socket_for(id)
     handler_supervisor = Heliostat.Server.handler_supervisor(server)
 
-    if config.transport_module.connection_oriented?() do
-      accept_loop(config, socket, handler_supervisor)
-    else
-      loop(config, socket, handler_supervisor)
-    end
-  end
-
-  defp accept_loop(config, listen_socket, handler_supervisor) do
-    case config.transport_module.accept(listen_socket) do
-      {:ok, socket} ->
-        start_connection(config, socket, handler_supervisor)
-
-      # Crash, so the supervisor restarts us
-      {:error, :closed} ->
-        exit(:closed)
-
-      # One failed client doesn't stop the others
-      {:error, _reason} ->
-        :ok
-    end
-
-    accept_loop(config, listen_socket, handler_supervisor)
-  end
-
-  # Starts the client's handler and hands it the socket
-  defp start_connection(config, socket, handler_supervisor) do
-    transport = config.transport_module
-
-    with {:ok, peer} <- transport.peername(socket),
-         session = Heliostat.Socket.new(socket, transport, peer, config.session_timeout),
-         # No registry: DTLS routes by socket, not address
-         args = {config.handler_options, config.genserver_options, session, nil},
-         {:ok, pid} <-
-           DynamicSupervisor.start_child(handler_supervisor, {config.handler_module, args}) do
-      case transport.controlling_process(socket, pid) do
-        :ok ->
-          send(pid, {:heliostat_ready, config.handshake_timeout})
-
-        {:error, _reason} ->
-          transport.close(socket)
-          DynamicSupervisor.terminate_child(handler_supervisor, pid)
-      end
-    else
-      # The client left before its session started
-      _error -> transport.close(socket)
-    end
+    loop(config, socket, handler_supervisor)
   end
 
   defp loop(config, socket, handler_supervisor) do
