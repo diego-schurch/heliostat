@@ -1,4 +1,7 @@
 defmodule Heliostat.ServerConfig do
+  @moduledoc false
+  # The options of Heliostat.start_link/1, with defaults applied
+
   @type t :: %__MODULE__{
           port: :inet.port_number(),
           handler_module: module(),
@@ -21,7 +24,7 @@ defmodule Heliostat.ServerConfig do
             handler_module: nil,
             handler_options: [],
             session_timeout: 60_000,
-            # Set by Heliostat.Server when it starts; not a user option
+            # Set by Heliostat.Server, not by users
             registry: nil,
             transport_module: Heliostat.Transports.UDP,
             transport_options: [],
@@ -34,16 +37,13 @@ defmodule Heliostat.ServerConfig do
 
   @spec new(Heliostat.options()) :: t()
   def new(opts) do
-    # One socket per scheduler by default; read at runtime, not at compile time
+    # Read at runtime, not compile time
     opts = Keyword.put_new_lazy(opts, :num_sockets, &System.schedulers_online/0)
 
     struct!(__MODULE__, opts)
   end
 
-  @doc """
-  Returns how many sockets to open for the given config. Only one socket can be
-  bound to a Unix socket path, and only one DTLS listen socket to a port.
-  """
+  @doc "Sockets to open: one for a Unix path or DTLS, else `num_sockets`."
   @spec num_sockets(t()) :: pos_integer()
   def num_sockets(%__MODULE__{} = config) do
     if Heliostat.Transport.unix_path(config.transport_options) ||
@@ -54,11 +54,7 @@ defmodule Heliostat.ServerConfig do
     end
   end
 
-  @doc """
-  Returns how many receivers to start. Datagram transports need exactly one per
-  socket, since a socket allows only one `recv` at a time. Connection transports
-  share their listen socket between `num_acceptors` receivers.
-  """
+  @doc "Receivers to start: one per UDP socket, or `num_acceptors` for DTLS."
   @spec num_receivers(t()) :: pos_integer()
   def num_receivers(%__MODULE__{} = config) do
     if config.transport_module.connection_oriented?() do

@@ -1,4 +1,7 @@
 defmodule Heliostat.Server do
+  @moduledoc false
+  # The top supervisor of one server: socket pool, registry, handlers, receivers
+
   use Supervisor
 
   @spec start_link(Heliostat.ServerConfig.t()) :: Supervisor.on_start()
@@ -20,12 +23,11 @@ defmodule Heliostat.Server do
 
   @impl Supervisor
   def init(%Heliostat.ServerConfig{} = config) do
-    # Registry needs an atom name, unique to each running server
+    # Registry needs a unique atom name per server
     registry = :"Elixir.Heliostat.Registry.#{System.unique_integer([:positive])}"
     config = %{config | registry: registry}
 
-    # rest_for_one: if a child restarts, every child after it restarts too. So if
-    # the socket pool restarts, the handlers holding its old sockets restart with it
+    # rest_for_one: if the socket pool restarts, everything using its sockets does too
     children = [
       {Heliostat.SocketPool, config},
       {Registry, keys: :unique, name: registry},

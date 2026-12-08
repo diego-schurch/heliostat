@@ -1,94 +1,154 @@
 defmodule Heliostat.Transport do
-  # This implementation just works on linux hosts due SO_REUSEPORT (reuseport load balancing)
+  @moduledoc """
+  The behaviour a transport implements, plus helpers shared by transports.
 
-  # Sockets and options
+  Heliostat ships `Heliostat.Transports.UDP` and `Heliostat.Transports.DTLS`.
+  Callbacks that only apply to connection transports (DTLS) pass the socket
+  through or return an error in UDP.
+  """
+
+  @typedoc "A UDP, Unix or DTLS socket."
   @type socket() :: :inet.socket() | :ssl.sslsocket()
 
+  @typedoc "Options for `c:open/2`."
   @type socket_options() ::
           [:inet.inet_backend() | :gen_udp.open_option()] | [:ssl.tls_server_option()]
 
+  @typedoc "An IP address, or `{:local, path}` for Unix sockets."
   @type address() :: :inet.ip_address() | :inet.local_address()
 
+  @typedoc "An address and port. Unix sockets use port `0`."
   @type socket_info() :: {address(), :inet.port_number()}
 
+  @typedoc "Traffic counters, as returned by `c:getstat/1`."
   @type socket_stats() :: {:ok, [{:inet.stat_option(), integer()}]} | {:error, :inet.posix()}
 
+  @typedoc "Option names for `c:getopts/2`."
   @type socket_get_options() :: [:inet.socket_getopt()]
 
+  @typedoc "Options for `c:setopts/2`."
   @type socket_set_options() :: [:inet.socket_setopt()]
 
+  @typedoc "Which direction `c:shutdown/2` closes."
   @type shutdown_how() :: :read | :write | :read_write
 
-  # Return values: UDP, Unix and DTLS
+  @typedoc "Returned by `c:open/2`."
   @type on_socket_open() :: {:ok, socket()} | {:error, term()}
 
+  @typedoc "Returned by `c:close/1`."
   @type on_socket_close() :: :ok | {:error, any()}
 
+  @typedoc "Returned by `c:sockname/1`."
   @type on_sockname() :: {:ok, socket_info()} | {:error, :inet.posix()}
 
+  @typedoc "Returned by `c:getopts/2`."
   @type on_getopts() :: {:ok, [:inet.socket_optval()]} | {:error, :inet.posix()}
 
+  @typedoc "Returned by `c:setopts/2`."
   @type on_setopts() :: :ok | {:error, :inet.posix()}
 
+  @typedoc "Returned by `c:send/3`."
   @type on_send() :: :ok | {:error, term()}
 
-  # UDP and Unix receive the sender with the data; DTLS sockets belong to one client
+  @typedoc "UDP returns the sender with the data; a DTLS socket has one client."
   @type on_recv() ::
           {:ok, {address(), :inet.port_number(), binary()}}
           | {:ok, binary()}
           | {:error, :closed | :timeout | :inet.posix()}
 
-  # Return values: DTLS only
+  @typedoc "Returned by `c:accept/1`."
   @type on_accept() :: {:ok, socket()} | {:error, :closed | :timeout | :ssl.error_alert()}
 
+  @typedoc "Returned by `c:handshake/1`."
   @type on_handshake() :: {:ok, socket()} | {:error, :closed | :timeout | :ssl.error_alert()}
 
+  @typedoc "Returned by `c:controlling_process/2`."
   @type on_controlling_process() ::
           :ok | {:error, :closed | :not_owner | :badarg | :inet.posix()}
 
+  @typedoc "Returned by `c:shutdown/2`."
   @type on_shutdown() :: :ok | {:error, :inet.posix()}
 
+  @typedoc "Returned by `c:peername/1`."
   @type on_peername() :: {:ok, socket_info()} | {:error, :inet.posix()}
 
+  @typedoc "Returned by `c:peercert/1`."
   @type on_peercert() :: {:ok, :public_key.der_encoded()} | {:error, reason :: any()}
 
+  @typedoc "Returned by `c:connection_information/1`."
   @type on_connection_information() ::
           {:ok, :ssl.connection_info()} | {:error, reason :: any()}
 
-  # Callbacks: options
+  @doc "Options used unless the user overrides them."
   @callback default_options() :: socket_options()
+
+  @doc "Options always applied, which `c:setopts/2` must not change."
   @callback require_options() :: socket_options()
 
-  # Callbacks: UDP, Unix and DTLS
+  @doc "Opens a socket on the port: a datagram socket, or a DTLS listen socket."
   @callback open(:inet.port_number(), socket_options()) :: on_socket_open()
+
+  @doc "Closes the socket."
   @callback close(socket()) :: on_socket_close()
+
+  @doc "Sends data to the given peer. DTLS ignores the peer."
   @callback send(socket(), socket_info(), iodata()) :: on_send()
+
+  @doc "Receives one packet, waiting up to `timeout` ms."
   @callback recv(socket(), non_neg_integer(), timeout()) :: on_recv()
+
+  @doc "Returns the socket's local address and port."
   @callback sockname(socket()) :: on_sockname()
+
+  @doc "Reads socket options."
   @callback getopts(socket(), socket_get_options()) :: on_getopts()
+
+  @doc "Sets socket options, rejecting changes to required ones."
   @callback setopts(socket(), socket_set_options()) :: on_setopts()
+
+  @doc "Returns the socket's traffic counters."
   @callback getstat(socket()) :: socket_stats()
+
+  @doc "Makes `pid` the socket's owner."
   @callback controlling_process(socket(), pid()) :: on_controlling_process()
+
+  @doc "Returns whether the transport is encrypted."
   @callback secure?() :: boolean()
-  # true when accept/1 gives each client its own socket (DTLS); false when one
-  # socket receives every client's packets (UDP)
-  @callback connection_oriented?() :: boolean()
-
-  # Callbacks: used by DTLS; non-secure transports pass through or return an error
-  @callback accept(socket()) :: on_accept()
-  @callback handshake(socket()) :: on_handshake()
-  @callback handshake(socket(), timeout()) :: on_handshake()
-  @callback shutdown(socket(), shutdown_how()) :: on_shutdown()
-  @callback peername(socket()) :: on_peername()
-  @callback peercert(socket()) :: on_peercert()
-  @callback connection_information(socket()) :: on_connection_information()
-
-  # Helpers shared by transport implementations
 
   @doc """
-  Builds the final option list for `open/2` from a transport's defaults and
-  required options. Later options win, so the order is: defaults, then the
-  user's options, then the required options.
+  Returns whether `c:accept/1` gives each client its own socket (DTLS), rather
+  than one socket receiving every client's packets (UDP).
+  """
+  @callback connection_oriented?() :: boolean()
+
+  @doc "Waits for a new client on a listen socket."
+  @callback accept(socket()) :: on_accept()
+
+  @doc "Completes the handshake on a new client's socket."
+  @callback handshake(socket()) :: on_handshake()
+
+  @doc "Like `c:handshake/1`, waiting up to `timeout` ms."
+  @callback handshake(socket(), timeout()) :: on_handshake()
+
+  @doc "Closes one direction of the connection."
+  @callback shutdown(socket(), shutdown_how()) :: on_shutdown()
+
+  @doc "Returns the connected client's address and port."
+  @callback peername(socket()) :: on_peername()
+
+  @doc "Returns the client's certificate."
+  @callback peercert(socket()) :: on_peercert()
+
+  @doc "Returns details of the secure connection."
+  @callback connection_information(socket()) :: on_connection_information()
+
+  @doc """
+  Builds the option list for `c:open/2`: `:inet_backend` first, then the
+  transport's defaults, the user's options and the required options. Later
+  options win.
+
+      iex> Heliostat.Transport.resolve_options(Heliostat.Transports.DTLS, mode: :list)
+      [active: false, mode: :list, protocol: :dtls, mode: :binary]
   """
   @spec resolve_options(module(), socket_options()) :: socket_options()
   def resolve_options(transport, user_options) do
@@ -100,8 +160,13 @@ defmodule Heliostat.Transport do
   end
 
   @doc """
-  Returns the path of a Unix socket, given as `ifaddr: {:local, path}` or
-  `ip: {:local, path}`, or `nil` for IP sockets.
+  Returns the Unix socket path in the options, or `nil` for IP sockets.
+
+      iex> Heliostat.Transport.unix_path(ifaddr: {:local, "/tmp/a.sock"})
+      "/tmp/a.sock"
+
+      iex> Heliostat.Transport.unix_path(recbuf: 65_536)
+      nil
   """
   @spec unix_path(socket_options()) :: Path.t() | nil
   def unix_path(options) do
@@ -111,10 +176,7 @@ defmodule Heliostat.Transport do
     end)
   end
 
-  @doc """
-  Removes a Unix socket file. Only socket files are removed, never a regular
-  file at the same path.
-  """
+  @doc "Removes a Unix socket file. Other files at the path are left alone."
   @spec remove_socket_file(Path.t() | nil) :: :ok
   def remove_socket_file(nil), do: :ok
 
@@ -128,7 +190,13 @@ defmodule Heliostat.Transport do
   end
 
   @doc """
-  Returns whether any of the given options would change one of the required ones.
+  Returns whether the options would change a required option.
+
+      iex> Heliostat.Transport.overrides_required?([mode: :list], mode: :binary)
+      true
+
+      iex> Heliostat.Transport.overrides_required?([active: 10], mode: :binary)
+      false
   """
   @spec overrides_required?(socket_set_options(), socket_options()) :: boolean()
   def overrides_required?(options, required) do

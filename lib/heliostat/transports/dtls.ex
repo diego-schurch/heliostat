@@ -1,26 +1,24 @@
 defmodule Heliostat.Transports.DTLS do
   @moduledoc """
-  DTLS implementation of `Heliostat.Transport`, built on Erlang's `:ssl`.
+  An encrypted transport using DTLS from Erlang's `:ssl`.
 
-  Unlike UDP, DTLS has connections: `open/2` returns a listen socket,
-  `accept/1` waits for a new client and returns a socket for that client only,
-  and `handshake/1` completes the encryption setup on it. After that, `send/3`
-  and `recv/3` work on the client's socket, so `send/3` ignores the
-  destination.
+  Each client gets its own socket from `accept/1`. `:ssl` allows one DTLS
+  listen socket per address and port, shared by `:num_acceptors` processes.
 
-  Only one DTLS listen socket can be open per port, even with `reuseport`
-  (`:ssl` returns `{:error, :already_listening}`), but several processes can
-  call `accept/1` on it at the same time.
-
-  At least a certificate and key must be given, for example
-  `certfile: "cert.pem", keyfile: "key.pem"`. On OTP 29 the supported version
-  is DTLS 1.2.
+  ```elixir
+  Heliostat.start_link(
+    handler_module: Echo,
+    transport_module: Heliostat.Transports.DTLS,
+    transport_options: [certfile: "cert.pem", keyfile: "key.pem"]
+  )
+  ```
   """
 
   alias Heliostat.Transport
 
   @behaviour Transport
 
+  @typedoc "Options for `:ssl.listen/2`."
   @type options() :: [:ssl.tls_server_option()]
 
   @impl Transport

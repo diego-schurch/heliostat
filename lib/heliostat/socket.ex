@@ -1,14 +1,12 @@
 defmodule Heliostat.Socket do
   @moduledoc """
-  A client session's view of the server socket: the raw socket its packets
-  arrived on, plus the client's address. `send/2` replies to that client.
-
-  The raw socket is shared with every other session on it and is owned by
-  `Heliostat.SocketPool`, so a session never closes it.
+  The socket a `Heliostat.Handler` gets: the server socket plus the client's
+  address. `send/2` replies to that client.
   """
 
   alias Heliostat.Transport
 
+  @typedoc "A session's socket."
   @type t :: %__MODULE__{
           socket: Transport.socket(),
           transport_module: module(),

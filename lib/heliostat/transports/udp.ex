@@ -1,15 +1,20 @@
 defmodule Heliostat.Transports.UDP do
   @moduledoc """
-  UDP and Unix datagram implementation of `Heliostat.Transport`.
+  The default transport: UDP, or Unix datagram sockets.
 
-  IP sockets share their port through `reuseport_lb`, so a pool of sockets can
-  be opened on the same port. Load balancing between them only happens on Linux.
+  Sockets share their port with `reuseport_lb`; the OS balances clients across
+  them on Linux only. For a Unix socket, pass a path:
+
+  ```elixir
+  Heliostat.start_link(handler_module: Echo, transport_options: [ifaddr: {:local, "/tmp/app.sock"}])
+  ```
   """
 
   alias Heliostat.Transport
 
   @behaviour Transport
 
+  @typedoc "Options for `:gen_udp.open/2`."
   @type options() :: [:inet.inet_backend() | :gen_udp.open_option()]
 
   @impl Transport

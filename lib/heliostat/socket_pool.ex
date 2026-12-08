@@ -1,12 +1,6 @@
 defmodule Heliostat.SocketPool do
-  @moduledoc """
-  Opens and owns all the server's sockets, bound to the same port, and hands
-  one to each receiver.
-
-  Owning the sockets here means they stay open, with any queued packets, when
-  a receiver crashes. Receivers read from them with `recv` (passive mode),
-  which works from a process that doesn't own the socket.
-  """
+  @moduledoc false
+  # Opens and owns the server's sockets, so they survive receiver crashes
 
   use GenServer, restart: :transient
 
@@ -25,14 +19,14 @@ defmodule Heliostat.SocketPool do
   @spec local_info(GenServer.server()) :: Transport.socket_info()
   def local_info(server), do: GenServer.call(server, :local_info)
 
-  @doc "Returns the socket a receiver should read from, spreading receivers evenly."
+  @doc "Returns the socket for a receiver, spreading receivers evenly."
   @spec socket_for(GenServer.server(), pos_integer()) :: Transport.socket()
   def socket_for(server, receiver_id), do: GenServer.call(server, {:socket_for, receiver_id})
 
   @impl GenServer
   @spec init(ServerConfig.t()) :: {:ok, state()} | {:stop, term()}
   def init(%ServerConfig{} = config) do
-    # Without this, terminate/2 isn't called when the supervisor shuts us down
+    # So terminate/2 runs on shutdown
     Process.flag(:trap_exit, true)
 
     case open_sockets(config) do
@@ -56,7 +50,7 @@ defmodule Heliostat.SocketPool do
 
   @impl GenServer
   def terminate(_reason, state) do
-    # Closing through the transport also removes Unix socket files
+    # The transport's close also removes Unix socket files
     close_sockets(state.transport_module, state.sockets)
   end
 
@@ -91,7 +85,7 @@ defmodule Heliostat.SocketPool do
     end
   end
 
-  # With port 0 the OS picks a port for the first socket; the others must use the same one
+  # With port 0, the other sockets reuse the port the OS gave the first one
   defp bind_port({{:local, _}, _}, config), do: config.port
   defp bind_port({_ip, port}, _config), do: port
 

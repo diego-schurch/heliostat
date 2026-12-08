@@ -1,8 +1,6 @@
 defmodule Heliostat.ReceiverPoolSupervisor do
-  @moduledoc """
-  Starts the server's `Heliostat.Receiver`s (see `Heliostat.ServerConfig.num_receivers/1`),
-  and restarts any receiver that crashes.
-  """
+  @moduledoc false
+  # Starts the server's receivers and restarts any that crash
 
   use Supervisor
 

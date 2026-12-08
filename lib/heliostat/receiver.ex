@@ -1,14 +1,6 @@
 defmodule Heliostat.Receiver do
-  @moduledoc """
-  Takes a socket from the `Heliostat.SocketPool` and loops on it.
-
-  * **Datagram transports (UDP):** reads packets with `recv` and sends each to
-    its client's handler. Each socket has exactly one receiver, because a socket
-    rejects a second concurrent `recv` with `{:error, :ealready}`.
-  * **Connection transports (DTLS):** waits for new clients with `accept`, and
-    hands each client's socket to a new handler, which runs the handshake.
-    Several receivers share the one listen socket.
-  """
+  @moduledoc false
+  # Loops on a pool socket: recv for UDP (one per socket), accept for DTLS
 
   use Task, restart: :permanent
 
@@ -38,11 +30,11 @@ defmodule Heliostat.Receiver do
       {:ok, socket} ->
         start_connection(config, socket, handler_supervisor)
 
-      # A closed listen socket crashes the receiver, and the supervisor restarts it
+      # Crash, so the supervisor restarts us
       {:error, :closed} ->
         exit(:closed)
 
-      # A client that fails before it's accepted doesn't stop the others
+      # One failed client doesn't stop the others
       {:error, _reason} ->
         :ok
     end
@@ -50,14 +42,13 @@ defmodule Heliostat.Receiver do
     accept_loop(config, listen_socket, handler_supervisor)
   end
 
-  # Starts a handler for a new client and makes it the owner of the client's
-  # socket. The handler waits for :heliostat_ready before using the socket
+  # Starts the client's handler and hands it the socket
   defp start_connection(config, socket, handler_supervisor) do
     transport = config.transport_module
 
     with {:ok, peer} <- transport.peername(socket),
          session = Heliostat.Socket.new(socket, transport, peer, config.session_timeout),
-         # No registry: the client's own socket routes its data, not its address
+         # No registry: DTLS routes by socket, not address
          args = {config.handler_options, config.genserver_options, session, nil},
          {:ok, pid} <-
            DynamicSupervisor.start_child(handler_supervisor, {config.handler_module, args}) do
@@ -70,7 +61,7 @@ defmodule Heliostat.Receiver do
           DynamicSupervisor.terminate_child(handler_supervisor, pid)
       end
     else
-      # The client went away before we could start its session
+      # The client left before its session started
       _error -> transport.close(socket)
     end
   end
@@ -93,7 +84,7 @@ defmodule Heliostat.Receiver do
     loop(config, socket, handler_supervisor)
   end
 
-  # Sends the packet to the client's handler, starting one if it has no session
+  # Sends the packet to the client's handler, starting one if needed
   defp dispatch(config, socket, handler_supervisor, peer, data) do
     with {:ok, pid} <- find_or_start_handler(config, socket, handler_supervisor, peer) do
       send(pid, {:heliostat_packet, data})
@@ -113,9 +104,9 @@ defmodule Heliostat.Receiver do
 
         case DynamicSupervisor.start_child(handler_supervisor, {config.handler_module, args}) do
           {:ok, pid} -> {:ok, pid}
-          # Another receiver started this client's session first
+          # Another receiver won the race
           {:error, {:already_started, pid}} -> {:ok, pid}
-          # The packet is dropped, as UDP allows; the receiver keeps running
+          # Drop the packet, as UDP allows
           {:error, _reason} -> :error
         end
     end
