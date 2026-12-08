@@ -1,0 +1,126 @@
+defmodule Heliostat.HandlerTest do
+  use ExUnit.Case, async: true
+
+  alias Heliostat.{Server, SocketPool}
+  alias Heliostat.Transports.UDP
+
+  defp start_server(opts \\ []) do
+    opts =
+      Keyword.merge(
+        [
+          port: 0,
+          num_sockets: 2,
+          handler_module: Heliostat.TestHandler,
+          handler_options: [test_pid: self()]
+        ],
+        opts
+      )
+
+    server = start_supervised!(Supervisor.child_spec({Heliostat, opts}, id: :server))
+    {_ip, port} = server |> Server.socket_pool() |> SocketPool.local_info()
+    {server, port}
+  end
+
+  defp client do
+    {:ok, client} = UDP.open(0, [])
+    client
+  end
+
+  defp request(client, port, data) do
+    :ok = UDP.send(client, {{127, 0, 0, 1}, port}, data)
+    {:ok, {_, ^port, reply}} = UDP.recv(client, 0, 1000)
+    reply
+  end
+
+  defp sessions(server) do
+    server
+    |> Server.handler_supervisor()
+    |> DynamicSupervisor.count_children()
+    |> Map.get(:active)
+  end
+
+  test "replies to the client that sent the packet" do
+    {_server, port} = start_server()
+
+    assert request(client(), port, "hello") == "1:hello"
+  end
+
+  test "keeps state between packets from the same client" do
+    {server, port} = start_server()
+    client = client()
+
+    assert request(client, port, "a") == "1:a"
+    assert request(client, port, "b") == "2:b"
+    assert_received {:handler, _, {:session, _}}
+    refute_received {:handler, _, {:session, _}}
+    assert sessions(server) == 1
+  end
+
+  test "gives each client its own session" do
+    {server, port} = start_server()
+
+    assert request(client(), port, "a") == "1:a"
+    assert request(client(), port, "b") == "1:b"
+    assert sessions(server) == 2
+  end
+
+  test "ends an idle session and starts a new one on the next packet" do
+    {server, port} = start_server(session_timeout: 50)
+    client = client()
+
+    assert request(client, port, "a") == "1:a"
+    assert_receive {:handler, pid, :timeout}, 500
+    refute Process.alive?(pid)
+    assert sessions(server) == 0
+
+    # The count starts again, because this is a new session
+    assert request(client, port, "b") == "1:b"
+  end
+
+  test "a one-shot timeout applies to the next packet only" do
+    {_server, port} = start_server(session_timeout: 5_000)
+    client = client()
+
+    :ok = UDP.send(client, {{127, 0, 0, 1}, port}, "short")
+
+    assert_receive {:handler, _, :timeout}, 500
+  end
+
+  test "returning {:close, state} ends the session" do
+    {_server, port} = start_server()
+
+    :ok = UDP.send(client(), {{127, 0, 0, 1}, port}, "close")
+
+    assert_receive {:handler, _, :close}
+  end
+
+  test "returning {:error, reason, state} calls handle_error" do
+    {_server, port} = start_server()
+
+    # The handler stops with a non-shutdown reason, which logs an error report
+    ExUnit.CaptureLog.capture_log(fn ->
+      :ok = UDP.send(client(), {{127, 0, 0, 1}, port}, "error")
+      assert_receive {:handler, _, {:error, :boom}}
+    end)
+  end
+
+  test "calls handle_shutdown when the server stops" do
+    {_server, port} = start_server()
+    assert request(client(), port, "a") == "1:a"
+
+    :ok = stop_supervised(:server)
+
+    assert_received {:handler, _, :shutdown}
+  end
+
+  test "handlers can push messages to their client" do
+    {_server, port} = start_server()
+    client = client()
+    assert request(client, port, "a") == "1:a"
+    assert_received {:handler, pid, {:session, _}}
+
+    send(pid, {:push, "pushed"})
+
+    assert {:ok, {_, ^port, "pushed"}} = UDP.recv(client, 0, 1000)
+  end
+end

@@ -10,29 +10,27 @@ defmodule Heliostat.Transports.UDP do
 
   @behaviour Transport
 
+  @type options() :: [:inet.inet_backend() | :gen_udp.open_option()]
+
   @impl Transport
+  @spec default_options() :: options()
   def default_options() do
     [reuseport: true, reuseport_lb: true, buffer: 65_536, active: false]
   end
 
   @impl Transport
+  @spec require_options() :: options()
   def require_options() do
     [mode: :binary]
   end
 
   @impl Transport
-  @spec open(:inet.port_number(), Transport.socket_options()) :: Transport.on_socket_open()
+  @spec open(:inet.port_number(), options()) :: Transport.on_socket_open()
   def open(port, user_options) do
-    # :inet_backend must be the first option
-    {backend, user_options} = Enum.split_with(user_options, &match?({:inet_backend, _}, &1))
-
-    # Later options win, so required options go last
-    options = backend ++ defaults(user_options) ++ user_options ++ require_options()
-
     # A socket file left by a previous run makes the bind fail with :eaddrinuse
-    remove_socket_file(unix_path(user_options))
+    user_options |> Transport.unix_path() |> Transport.remove_socket_file()
 
-    :gen_udp.open(port, options)
+    :gen_udp.open(port, Transport.resolve_options(__MODULE__, user_options))
   end
 
   @impl Transport
@@ -46,7 +44,7 @@ defmodule Heliostat.Transports.UDP do
       end
 
     result = :gen_udp.close(socket)
-    remove_socket_file(path)
+    Transport.remove_socket_file(path)
     result
   end
 
@@ -76,7 +74,7 @@ defmodule Heliostat.Transports.UDP do
   @spec setopts(Transport.socket(), Transport.socket_set_options()) :: Transport.on_setopts()
   def setopts(socket, options) do
     # Changing a required option would break what open/2 guarantees
-    if Enum.any?(options, &overrides_required?/1) do
+    if Transport.overrides_required?(options, require_options()) do
       {:error, :einval}
     else
       :inet.setopts(socket, options)
@@ -94,6 +92,10 @@ defmodule Heliostat.Transports.UDP do
   @impl Transport
   @spec secure?() :: false
   def secure?, do: false
+
+  @impl Transport
+  @spec connection_oriented?() :: false
+  def connection_oriented?, do: false
 
   # UDP has no connections, so these pass the socket through unchanged
   @impl Transport
@@ -124,50 +126,4 @@ defmodule Heliostat.Transports.UDP do
   @impl Transport
   @spec connection_information(Transport.socket()) :: {:error, :not_secure}
   def connection_information(_socket), do: {:error, :not_secure}
-
-  # Unix sockets are addressed by path, so port sharing doesn't apply to them
-  @spec defaults(Transport.socket_options()) :: keyword()
-  defp defaults(user_options) do
-    if unix_path(user_options) do
-      Keyword.drop(default_options(), [:reuseport, :reuseport_lb])
-    else
-      default_options()
-    end
-  end
-
-  # The path of a Unix socket, given as `ifaddr: {:local, path}` or `ip: {:local, path}`
-  @spec unix_path(Transport.socket_options()) :: Path.t() | nil
-  defp unix_path(options) do
-    Enum.find_value(options, fn
-      {key, {:local, path}} when key in [:ifaddr, :ip] -> path
-      _ -> nil
-    end)
-  end
-
-  # Only socket files are removed, never a regular file at the same path
-  @spec remove_socket_file(Path.t() | nil) :: :ok
-  defp remove_socket_file(nil), do: :ok
-
-  defp remove_socket_file(path) do
-    case File.lstat(path) do
-      {:ok, %File.Stat{type: :other}} -> File.rm(path)
-      _ -> :ok
-    end
-
-    :ok
-  end
-
-  # `:list` and `:binary` are bare atoms for the `mode` option
-  @spec overrides_required?(term()) :: boolean()
-  defp overrides_required?(:list), do: overrides_required?({:mode, :list})
-  defp overrides_required?(:binary), do: overrides_required?({:mode, :binary})
-
-  defp overrides_required?({key, value}) do
-    case Keyword.fetch(require_options(), key) do
-      {:ok, required} -> value != required
-      :error -> false
-    end
-  end
-
-  defp overrides_required?(_option), do: false
 end

@@ -1,9 +1,0 @@
-{
-  "[elixir]": {
-    "editor.defaultFormatter": "JakeBecker.elixir-ls",
-    "editor.formatOnSave": true,
-    "editor.insertSpaces": true,
-    "editor.tabSize": 2,
-    "editor.detectIndentation": false
-  }
-}
