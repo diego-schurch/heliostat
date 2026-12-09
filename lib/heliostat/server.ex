@@ -10,15 +10,15 @@ defmodule Heliostat.Server do
   end
 
   @doc "Returns the pid of the server's `Heliostat.SocketPool`."
-  @spec socket_pool(Supervisor.supervisor()) :: pid()
+  @spec socket_pool(Supervisor.supervisor()) :: pid() | nil
   def socket_pool(server), do: child(server, Heliostat.SocketPool)
 
   @doc "Returns the pid of the `DynamicSupervisor` the server's handlers run under."
-  @spec handler_supervisor(Supervisor.supervisor()) :: pid()
+  @spec handler_supervisor(Supervisor.supervisor()) :: pid() | nil
   def handler_supervisor(server), do: child(server, :handler_supervisor)
 
   @doc "Returns the pid of the server's `Heliostat.ListenerPoolSupervisor`."
-  @spec listener_pool(Supervisor.supervisor()) :: pid()
+  @spec listener_pool(Supervisor.supervisor()) :: pid() | nil
   def listener_pool(server), do: child(server, Heliostat.ListenerPoolSupervisor)
 
   @impl Supervisor
@@ -40,8 +40,11 @@ defmodule Heliostat.Server do
     Supervisor.init(children, strategy: :rest_for_one)
   end
 
+  # nil while the child is missing or restarting
   defp child(server, id) do
-    {^id, pid, _type, _modules} = List.keyfind(Supervisor.which_children(server), id, 0)
-    pid
+    case List.keyfind(Supervisor.which_children(server), id, 0) do
+      {^id, pid, _type, _modules} when is_pid(pid) -> pid
+      _ -> nil
+    end
   end
 end
