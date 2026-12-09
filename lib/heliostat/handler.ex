@@ -3,19 +3,20 @@ defmodule Heliostat.Handler do
   The behaviour for your application's side of a Heliostat server, modeled on
   `ThousandIsland.Handler`.
 
-  Each client gets a **session**: one process running your handler. With UDP a
-  session is keyed by what the transport's `c:Heliostat.Transport.route/2`
-  returns, the client's address; with DTLS it is a connection.
+  Each client gets a **session**: one process running your handler. In the
+  `:datagram` and `:multiplexed` modes a session is keyed by what the transport's
+  `c:Heliostat.Transport.route/2` returns; in the `:accept` mode it is a
+  connection. See `Heliostat.Transport` for the modes.
 
   1. `c:handle_session/2` runs when the session starts, with
-     `:handler_options` as state. For DTLS this is after the handshake.
+     `:handler_options` as state. In the `:accept` mode this is after the handshake.
   2. `c:handle_packet/3` runs for every packet from the client.
   3. The session ends with one of:
-     * `c:handle_close/2` - a callback returned `{:close, state}`, or a DTLS
-       client closed the connection
+     * `c:handle_close/2` - a callback returned `{:close, state}`, or the
+       client closed its connection (`:accept` mode)
      * `c:handle_timeout/2` - no packet for `:session_timeout` ms
      * `c:handle_error/3` - a callback returned `{:error, reason, state}`, the
-       process crashed, or a DTLS handshake failed (`{:handshake, reason}`)
+       process crashed, or the handshake failed (`{:handshake, reason}`)
      * `c:handle_shutdown/2` - the server is stopping
 
   The handler is a `GenServer`, so it can take other messages too. In
@@ -93,8 +94,8 @@ defmodule Heliostat.Handler do
                {atom(), Heliostat.Transport.session_key()} | nil}
             ) :: GenServer.on_start()
       def start_link({handler_options, genserver_options, socket, registration}) do
-        # Registering under the route key makes session start atomic. DTLS
-        # sessions aren't registered, since they're found by socket
+        # Registering under the route key makes session start atomic. :accept
+        # sessions aren't registered, since they own their socket
         options =
           case registration do
             {registry, key} ->
@@ -276,7 +277,7 @@ defmodule Heliostat.Handler do
   end
 
   @doc false
-  # Closes a DTLS session's socket; shared sockets belong to the pool
+  # Closes a socket the session owns (:accept mode); shared sockets belong to the pool
   @spec close_session(Heliostat.Socket.t()) :: :ok
   def close_session(socket) do
     if Heliostat.Socket.owns_socket?(socket) do
@@ -286,8 +287,8 @@ defmodule Heliostat.Handler do
     :ok
   end
 
-  # Asks a DTLS socket for its next packet; on shared sockets packets come
-  # from receivers
+  # Asks an owned socket (:accept mode) for its next packet; on shared sockets
+  # packets come from receivers
   defp await_data(socket) do
     if Heliostat.Socket.owns_socket?(socket) do
       _ = socket.transport_module.setopts(socket.socket, active: :once)

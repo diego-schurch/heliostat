@@ -21,6 +21,15 @@ defmodule Heliostat.Server do
   @spec listener_pool(Supervisor.supervisor()) :: pid() | nil
   def listener_pool(server), do: child(server, Heliostat.ListenerPoolSupervisor)
 
+  @doc "Returns the name of the server's `Registry`."
+  @spec registry(Supervisor.supervisor()) :: atom() | nil
+  def registry(server) do
+    Enum.find_value(Supervisor.which_children(server), fn
+      {{Registry, name}, pid, _type, _modules} when is_pid(pid) -> name
+      _child -> nil
+    end)
+  end
+
   @impl Supervisor
   def init(%Heliostat.ServerConfig{} = config) do
     # Registry needs a unique atom name per server
@@ -30,7 +39,11 @@ defmodule Heliostat.Server do
     # rest_for_one: if the socket pool restarts, everything using its sockets does too
     children = [
       {Heliostat.SocketPool, config},
-      {Registry, keys: :unique, name: registry},
+      # Its meta holds the Heliostat.SessionGate status
+      Supervisor.child_spec(
+        {Registry, keys: :unique, name: registry, meta: Heliostat.SessionGate.meta(config)},
+        id: {Registry, registry}
+      ),
       Supervisor.child_spec({DynamicSupervisor, strategy: :one_for_one},
         id: :handler_supervisor
       ),

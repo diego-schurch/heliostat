@@ -64,7 +64,7 @@ defmodule Heliostat.Receiver do
     end
   end
 
-  # A packet for a session that has ended is dropped, as UDP allows
+  # A packet for a session that has ended is dropped, as datagrams allow
   defp find_handler(config, key) do
     case Registry.lookup(config.registry, key) do
       [{pid, _}] -> {:ok, pid}
@@ -73,24 +73,26 @@ defmodule Heliostat.Receiver do
   end
 
   defp find_or_start_handler(config, socket, handler_supervisor, peer, key) do
-    case find_handler(config, key) do
-      {:ok, pid} ->
-        {:ok, pid}
+    with :error <- find_handler(config, key),
+         # Suspended: drop packets that would start a session
+         true <- Heliostat.SessionGate.open?(config.registry) do
+      start_handler(config, socket, handler_supervisor, peer, key)
+    else
+      {:ok, pid} -> {:ok, pid}
+      _error -> :error
+    end
+  end
 
-      :error ->
-        session =
-          Heliostat.Socket.new(socket, config.transport_module, peer, config.session_timeout)
+  defp start_handler(config, socket, handler_supervisor, peer, key) do
+    session = Heliostat.Socket.new(socket, config.transport_module, peer, config.session_timeout)
+    args = {config.handler_options, config.genserver_options, session, {config.registry, key}}
 
-        args =
-          {config.handler_options, config.genserver_options, session, {config.registry, key}}
-
-        case DynamicSupervisor.start_child(handler_supervisor, {config.handler_module, args}) do
-          {:ok, pid} -> {:ok, pid}
-          # Another receiver won the race
-          {:error, {:already_started, pid}} -> {:ok, pid}
-          # Drop the packet, as UDP allows
-          {:error, _reason} -> :error
-        end
+    case DynamicSupervisor.start_child(handler_supervisor, {config.handler_module, args}) do
+      {:ok, pid} -> {:ok, pid}
+      # Another receiver won the race
+      {:error, {:already_started, pid}} -> {:ok, pid}
+      # Drop the packet, as datagrams allow
+      {:error, _reason} -> :error
     end
   end
 end

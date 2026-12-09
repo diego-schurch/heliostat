@@ -26,13 +26,18 @@ defmodule Heliostat do
   * `:session_timeout` - idle ms before a session ends. Defaults to `60_000`
   * `:transport_module` - `Heliostat.Transports.UDP` (default) or `Heliostat.Transports.DTLS`
   * `:transport_options` - passed to the transport's `open/2`
-  * `:num_sockets` - UDP sockets on the port. Defaults to the number of schedulers
-  * `:num_acceptors` - DTLS processes accepting clients. Defaults to `10`
-  * `:recv_timeout` - ms each UDP `recv` waits before retrying. Defaults to `1_000`
-  * `:handshake_timeout` - ms allowed for a DTLS handshake. Defaults to `15_000`
+  * `:num_sockets` - sockets sharing the port, in the `:datagram` and `:multiplexed`
+    modes. Defaults to the number of schedulers
+  * `:num_acceptors` - processes accepting clients, in the `:accept` mode. Defaults to `10`
+  * `:recv_timeout` - ms each `recv` on a shared socket waits before retrying.
+    Defaults to `1_000`
+  * `:handshake_timeout` - ms allowed for a handshake, in the `:accept` mode.
+    Defaults to `15_000`
   * `:genserver_options` - passed to each handler's `GenServer.start_link/3`
   * `:supervisor_options` - not used yet
   """
+
+  alias Heliostat.{Server, SessionGate, SocketPool}
 
   @typedoc "Options for `start_link/1`, described in the module docs."
   @type options :: [
@@ -50,12 +55,27 @@ defmodule Heliostat do
           supervisor_options: [Supervisor.option()]
         ]
 
+  @typedoc "A running server, as returned by `start_link/1`."
+  @type server :: Supervisor.supervisor()
+
+  @typedoc "Whether a server accepts new sessions."
+  @type status :: :running | :suspended
+
+  @typedoc "A summary of a server, from `info/1`."
+  @type info :: %{
+          status: status(),
+          local_info: Heliostat.Transport.socket_info(),
+          sessions: non_neg_integer()
+        }
+
   @typedoc "A built-in transport."
   @type transport_module :: Heliostat.Transports.UDP | Heliostat.Transports.DTLS
 
   @typedoc "Options for a built-in transport."
   @type transport_options() ::
           Heliostat.Transports.UDP.options() | Heliostat.Transports.DTLS.options()
+
+  # Starting and stopping
 
   @doc """
   Returns a child spec, so a server can be started under your supervisor.
@@ -80,5 +100,66 @@ defmodule Heliostat do
     opts
     |> Heliostat.ServerConfig.new()
     |> Heliostat.Server.start_link()
+  end
+
+  @doc "Stops the server, waiting up to `timeout` ms. Sessions get `c:Heliostat.Handler.handle_shutdown/2`."
+  @spec stop(server(), timeout()) :: :ok
+  def stop(server, timeout \\ 15_000), do: Supervisor.stop(server, :normal, timeout)
+
+  # Suspending: new sessions are blocked, existing ones keep running
+
+  @doc """
+  Stops accepting new sessions; existing ones keep running.
+
+  In the `:datagram` and `:multiplexed` modes, packets that would start a session
+  are dropped. In the `:accept` mode the acceptors stop, so new clients wait until
+  `resume/1` or their own timeout. See `Heliostat.Transport` for the modes.
+  """
+  @spec suspend(server()) :: :ok | :error
+  defdelegate suspend(server), to: SessionGate
+
+  @doc "Accepts new sessions again after `suspend/1`."
+  @spec resume(server()) :: :ok | :error
+  defdelegate resume(server), to: SessionGate
+
+  @doc "Returns whether the server accepts new sessions."
+  @spec status(server()) :: {:ok, status()} | :error
+  defdelegate status(server), to: SessionGate
+
+  # Inspecting
+
+  @doc "Returns the address and port the server listens on."
+  @spec local_info(server()) :: {:ok, Heliostat.Transport.socket_info()} | :error
+  def local_info(server) do
+    case Server.socket_pool(server) do
+      nil -> :error
+      pool -> {:ok, SocketPool.local_info(pool)}
+    end
+  end
+
+  @doc "Returns the pids of the server's sessions."
+  @spec session_pids(server()) :: {:ok, [pid()]} | :error
+  def session_pids(server) do
+    case Server.handler_supervisor(server) do
+      nil ->
+        :error
+
+      supervisor ->
+        children = DynamicSupervisor.which_children(supervisor)
+        {:ok, for({_id, pid, _type, _modules} <- children, is_pid(pid), do: pid)}
+    end
+  end
+
+  @doc "Returns the server's status, local address and number of sessions."
+  @spec info(server()) :: {:ok, info()} | :error
+  def info(server) do
+    with {:ok, status} <- status(server),
+         {:ok, local_info} <- local_info(server),
+         supervisor when supervisor != nil <- Server.handler_supervisor(server) do
+      %{active: sessions} = DynamicSupervisor.count_children(supervisor)
+      {:ok, %{status: status, local_info: local_info, sessions: sessions}}
+    else
+      _error -> :error
+    end
   end
 end

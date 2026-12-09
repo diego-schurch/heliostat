@@ -1,6 +1,6 @@
 defmodule Heliostat.Acceptor do
   @moduledoc false
-  # Connection-oriented transports (DTLS): accepts clients on the listen socket
+  # The :accept mode: accepts clients on the listen socket
   # and starts a handler for each. Several acceptors share one listen socket
 
   use Task, restart: :permanent
@@ -43,7 +43,7 @@ defmodule Heliostat.Acceptor do
 
     with {:ok, peer} <- transport.peername(socket),
          session = Heliostat.Socket.new(socket, transport, peer, config.session_timeout),
-         # No registry: DTLS routes by socket, not address
+         # No registry: the session owns its socket, so no routing is needed
          args = {config.handler_options, config.genserver_options, session, nil},
          {:ok, pid} <-
            DynamicSupervisor.start_child(handler_supervisor, {config.handler_module, args}) do

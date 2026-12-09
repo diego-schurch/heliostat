@@ -44,7 +44,7 @@ defmodule Heliostat.ServerConfig do
   end
 
   @doc """
-  Sockets to open: one for a Unix path or an `:accept` transport (DTLS), else
+  Sockets to open: one for a Unix path or an `:accept` transport, else
   `num_sockets`.
   """
   @spec num_sockets(t()) :: pos_integer()
@@ -58,11 +58,11 @@ defmodule Heliostat.ServerConfig do
   end
 
   @doc """
-  Listeners to start: `num_acceptors` for an `:accept` transport (DTLS), else a
+  Listener processes to start: `num_acceptors` for an `:accept` transport, else a
   receiver per socket.
   """
-  @spec num_listeners(t()) :: pos_integer()
-  def num_listeners(%__MODULE__{} = config) do
+  @spec num_listener_processes(t()) :: pos_integer()
+  def num_listener_processes(%__MODULE__{} = config) do
     case config.transport_module.mode() do
       :accept -> config.num_acceptors
       mode when mode in [:datagram, :multiplexed] -> num_sockets(config)

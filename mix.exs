@@ -8,7 +8,8 @@ defmodule Heliostat.MixProject do
       elixir: "~> 1.20",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
-      description: "A datagram server for Elixir with pluggable transports, inspired by Thousand Island.",
+      description:
+        "A datagram server for Elixir with pluggable transports, inspired by Thousand Island.",
       package: package()
     ]
   end

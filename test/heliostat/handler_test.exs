@@ -70,7 +70,9 @@ defmodule Heliostat.HandlerTest do
 
     assert request(client, port, "a") == "1:a"
     assert_receive {:handler, pid, :timeout}, 500
-    refute Process.alive?(pid)
+    # The report comes from terminate/2, before the process exits
+    ref = Process.monitor(pid)
+    assert_receive {:DOWN, ^ref, :process, ^pid, _reason}
     assert sessions(server) == 0
 
     # The count starts again, because this is a new session

@@ -1,7 +1,7 @@
 defmodule Heliostat.ListenerPoolSupervisor do
   @moduledoc false
   # Starts the server's listeners and restarts any that crash: num_acceptors
-  # Acceptors for an :accept transport (DTLS), else a Receiver per socket
+  # Acceptors for an :accept transport, else a Receiver per socket
 
   use Supervisor
 
@@ -21,7 +21,7 @@ defmodule Heliostat.ListenerPoolSupervisor do
       end
 
     children =
-      for id <- 1..ServerConfig.num_listeners(config) do
+      for id <- 1..ServerConfig.num_listener_processes(config) do
         Supervisor.child_spec({module, {server, config, id}}, id: {module, id})
       end
 
