@@ -1,8 +1,9 @@
 defmodule Heliostat.Receiver do
   @moduledoc false
-  # Connectionless transports (UDP): reads packets from one socket and sends
-  # each to its client's handler. One receiver per socket, since a second
-  # concurrent recv gets :ealready
+  # Shared-socket transports (the :datagram and :multiplexed modes): reads
+  # packets from one socket and sends each to the session the transport's
+  # route/2 names. One receiver per socket, since a second concurrent recv
+  # gets :ealready
 
   use Task, restart: :permanent
 
@@ -41,23 +42,47 @@ defmodule Heliostat.Receiver do
     loop(config, socket, handler_supervisor)
   end
 
-  # Sends the packet to the client's handler, starting one if needed
+  # Asks the transport which session the packet belongs to, then delivers it
   defp dispatch(config, socket, handler_supervisor, peer, data) do
-    with {:ok, pid} <- find_or_start_handler(config, socket, handler_supervisor, peer) do
-      send(pid, {:heliostat_packet, data})
+    case config.transport_module.route(data, peer) do
+      {:existing, key} ->
+        with {:ok, pid} <- find_handler(config, key) do
+          send(pid, {:heliostat_packet, data})
+        end
+
+      {:new, key} ->
+        with {:ok, pid} <- find_or_start_handler(config, socket, handler_supervisor, peer, key) do
+          send(pid, {:heliostat_packet, data})
+        end
+
+      {:reply, reply} ->
+        # Best effort, like any datagram
+        _ = config.transport_module.send(socket, peer, reply)
+
+      :drop ->
+        :ok
     end
   end
 
-  defp find_or_start_handler(config, socket, handler_supervisor, peer) do
-    case Registry.lookup(config.registry, peer) do
-      [{pid, _}] ->
+  # A packet for a session that has ended is dropped, as UDP allows
+  defp find_handler(config, key) do
+    case Registry.lookup(config.registry, key) do
+      [{pid, _}] -> {:ok, pid}
+      [] -> :error
+    end
+  end
+
+  defp find_or_start_handler(config, socket, handler_supervisor, peer, key) do
+    case find_handler(config, key) do
+      {:ok, pid} ->
         {:ok, pid}
 
-      [] ->
+      :error ->
         session =
           Heliostat.Socket.new(socket, config.transport_module, peer, config.session_timeout)
 
-        args = {config.handler_options, config.genserver_options, session, config.registry}
+        args =
+          {config.handler_options, config.genserver_options, session, {config.registry, key}}
 
         case DynamicSupervisor.start_child(handler_supervisor, {config.handler_module, args}) do
           {:ok, pid} -> {:ok, pid}

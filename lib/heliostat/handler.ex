@@ -4,7 +4,8 @@ defmodule Heliostat.Handler do
   `ThousandIsland.Handler`.
 
   Each client gets a **session**: one process running your handler. With UDP a
-  session is keyed by the client's address; with DTLS it is a connection.
+  session is keyed by what the transport's `c:Heliostat.Transport.route/2`
+  returns, the client's address; with DTLS it is a connection.
 
   1. `c:handle_session/2` runs when the session starts, with
      `:handler_options` as state. For DTLS this is after the handshake.
@@ -87,15 +88,20 @@ defmodule Heliostat.Handler do
       use GenServer, restart: :temporary
 
       @doc false
-      @spec start_link({term(), GenServer.options(), Heliostat.Socket.t(), atom() | nil}) ::
-              GenServer.on_start()
-      def start_link({handler_options, genserver_options, socket, registry}) do
-        # The name makes UDP session start atomic; DTLS has no registry
+      @spec start_link(
+              {term(), GenServer.options(), Heliostat.Socket.t(),
+               {atom(), Heliostat.Transport.session_key()} | nil}
+            ) :: GenServer.on_start()
+      def start_link({handler_options, genserver_options, socket, registration}) do
+        # Registering under the route key makes session start atomic. DTLS
+        # sessions aren't registered, since they're found by socket
         options =
-          if registry do
-            Keyword.put(genserver_options, :name, {:via, Registry, {registry, socket.peer}})
-          else
-            genserver_options
+          case registration do
+            {registry, key} ->
+              Keyword.put(genserver_options, :name, {:via, Registry, {registry, key}})
+
+            nil ->
+              genserver_options
           end
 
         GenServer.start_link(__MODULE__, {handler_options, socket}, options)
@@ -114,7 +120,7 @@ defmodule Heliostat.Handler do
         # So terminate/2 runs on shutdown
         Process.flag(:trap_exit, true)
 
-        if Heliostat.Socket.connection_oriented?(socket) do
+        if Heliostat.Socket.owns_socket?(socket) do
           # Wait for :heliostat_ready, sent once we own the socket
           {:ok, {socket, handler_options}}
         else
@@ -270,19 +276,20 @@ defmodule Heliostat.Handler do
   end
 
   @doc false
-  # Closes a DTLS session's socket; UDP sockets belong to the pool
+  # Closes a DTLS session's socket; shared sockets belong to the pool
   @spec close_session(Heliostat.Socket.t()) :: :ok
   def close_session(socket) do
-    if Heliostat.Socket.connection_oriented?(socket) do
+    if Heliostat.Socket.owns_socket?(socket) do
       _ = socket.transport_module.close(socket.socket)
     end
 
     :ok
   end
 
-  # Asks a DTLS socket for its next packet; UDP packets come from receivers
+  # Asks a DTLS socket for its next packet; on shared sockets packets come
+  # from receivers
   defp await_data(socket) do
-    if Heliostat.Socket.connection_oriented?(socket) do
+    if Heliostat.Socket.owns_socket?(socket) do
       _ = socket.transport_module.setopts(socket.socket, active: :once)
     end
 

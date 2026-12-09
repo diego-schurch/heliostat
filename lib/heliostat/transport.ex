@@ -3,8 +3,20 @@ defmodule Heliostat.Transport do
   The behaviour a transport implements, plus helpers shared by transports.
 
   Heliostat ships `Heliostat.Transports.UDP` and `Heliostat.Transports.DTLS`.
-  Callbacks that only apply to connection transports (DTLS) pass the socket
-  through or return an error in UDP.
+  Callbacks that only apply to one mode pass the socket through, return an
+  error or drop the packet in the others.
+
+  ## Modes
+
+  `c:mode/0` says how clients reach their sessions:
+
+  * `:datagram` - one socket receives every client's packets, and receivers
+    send each packet to the session `c:route/2` names (UDP)
+  * `:accept` - `c:accept/1` gives each client its own socket, which its
+    session owns (DTLS)
+  * `:multiplexed` - like `:datagram` at the socket, but each session runs a
+    connection protocol over its packets, as QUIC does. Sessions share the
+    server's socket
   """
 
   @typedoc "A UDP, Unix or DTLS socket."
@@ -31,6 +43,25 @@ defmodule Heliostat.Transport do
 
   @typedoc "Which direction `c:shutdown/2` closes."
   @type shutdown_how() :: :read | :write | :read_write
+
+  @typedoc "How clients reach their sessions, described in the module docs."
+  @type mode() :: :datagram | :accept | :multiplexed
+
+  @typedoc "A key naming a session, unique within one server."
+  @type session_key() :: term()
+
+  @typedoc """
+  Returned by `c:route/2`:
+
+  * `{:existing, key}` - deliver to the session with this key; drop the packet
+    if there is none
+  * `{:new, key}` - deliver to the session with this key, starting one if
+    there is none
+  * `{:reply, data}` - send `data` back to the sender, without a session
+  * `:drop` - ignore the packet
+  """
+  @type route() ::
+          {:existing, session_key()} | {:new, session_key()} | {:reply, iodata()} | :drop
 
   @typedoc "Returned by `c:open/2`."
   @type on_socket_open() :: {:ok, socket()} | {:error, term()}
@@ -115,11 +146,15 @@ defmodule Heliostat.Transport do
   @doc "Returns whether the transport is encrypted."
   @callback secure?() :: boolean()
 
+  @doc "Returns how clients reach their sessions. See the module docs."
+  @callback mode() :: mode()
+
   @doc """
-  Returns whether `c:accept/1` gives each client its own socket (DTLS), rather
-  than one socket receiving every client's packets (UDP).
+  Decides which session a packet from `peer` belongs to. Receivers call it for
+  every packet in the `:datagram` and `:multiplexed` modes; `:accept` transports
+  route by socket and are never asked.
   """
-  @callback connection_oriented?() :: boolean()
+  @callback route(data :: binary(), peer :: socket_info()) :: route()
 
   @doc "Waits for a new client on a listen socket."
   @callback accept(socket()) :: on_accept()

@@ -99,8 +99,13 @@ defmodule Heliostat.Transports.UDP do
   def secure?, do: false
 
   @impl Transport
-  @spec connection_oriented?() :: false
-  def connection_oriented?, do: false
+  @spec mode() :: :datagram
+  def mode, do: :datagram
+
+  # Each client address is a session, started by its first packet
+  @impl Transport
+  @spec route(binary(), Transport.socket_info()) :: {:new, Transport.socket_info()}
+  def route(_data, peer), do: {:new, peer}
 
   # UDP has no connections, so these pass the socket through unchanged
   @impl Transport

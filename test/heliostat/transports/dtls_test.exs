@@ -40,6 +40,11 @@ defmodule Heliostat.Transports.DTLSTest do
     assert DTLS.secure?()
   end
 
+  test "gives each client its own socket, so never routes packets" do
+    assert DTLS.mode() == :accept
+    assert DTLS.route("hello", {{127, 0, 0, 1}, 5000}) == :drop
+  end
+
   test "accepts a client, completes the handshake and exchanges data", %{server_options: opts} do
     %{server: server, client: client} = connect(opts)
 

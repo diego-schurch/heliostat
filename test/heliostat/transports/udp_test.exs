@@ -28,6 +28,13 @@ defmodule Heliostat.Transports.UDPTest do
     assert {:error, :not_secure} = UDP.connection_information(socket)
   end
 
+  test "routes each packet to a session keyed by the sender's address" do
+    peer = {{127, 0, 0, 1}, 5000}
+
+    assert UDP.mode() == :datagram
+    assert UDP.route("hello", peer) == {:new, peer}
+  end
+
   test "connection callbacks pass the socket through" do
     {:ok, socket} = UDP.open(0, [])
 

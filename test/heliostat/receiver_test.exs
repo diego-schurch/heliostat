@@ -1,0 +1,172 @@
+defmodule Heliostat.RoutedUDP do
+  @moduledoc false
+  # UDP in the :multiplexed mode, routed by the packet's text, so tests can
+  # drive every route/2 result. Packets are "<action>:<key>:<payload>":
+  #
+  #   new:<key>:...       -> {:new, key}
+  #   existing:<key>:...  -> {:existing, key}
+  #   reply:<key>:...     -> {:reply, "pong"}
+  #   anything else       -> :drop
+
+  alias Heliostat.Transports.UDP
+
+  @behaviour Heliostat.Transport
+
+  @impl true
+  def mode, do: :multiplexed
+
+  @impl true
+  def route(data, _peer) do
+    case String.split(data, ":", parts: 3) do
+      ["new", key, _payload] -> {:new, key}
+      ["existing", key, _payload] -> {:existing, key}
+      ["reply", _key, _payload] -> {:reply, "pong"}
+      _ -> :drop
+    end
+  end
+
+  @impl true
+  defdelegate default_options(), to: UDP
+  @impl true
+  defdelegate require_options(), to: UDP
+  @impl true
+  defdelegate open(port, options), to: UDP
+  @impl true
+  defdelegate close(socket), to: UDP
+  @impl true
+  defdelegate send(socket, peer, data), to: UDP
+  @impl true
+  defdelegate recv(socket, length, timeout), to: UDP
+  @impl true
+  defdelegate sockname(socket), to: UDP
+  @impl true
+  defdelegate getopts(socket, options), to: UDP
+  @impl true
+  defdelegate setopts(socket, options), to: UDP
+  @impl true
+  defdelegate getstat(socket), to: UDP
+  @impl true
+  defdelegate controlling_process(socket, pid), to: UDP
+  @impl true
+  defdelegate secure?(), to: UDP
+  @impl true
+  defdelegate accept(socket), to: UDP
+  @impl true
+  defdelegate handshake(socket), to: UDP
+  @impl true
+  defdelegate handshake(socket, timeout), to: UDP
+  @impl true
+  defdelegate shutdown(socket, how), to: UDP
+  @impl true
+  defdelegate peername(socket), to: UDP
+  @impl true
+  defdelegate peercert(socket), to: UDP
+  @impl true
+  defdelegate connection_information(socket), to: UDP
+end
+
+defmodule Heliostat.ReceiverTest do
+  use ExUnit.Case, async: true
+
+  alias Heliostat.{Receiver, Server, SocketPool}
+  alias Heliostat.Transports.UDP
+
+  defp start_server(opts \\ []) do
+    opts =
+      Keyword.merge(
+        [
+          port: 0,
+          num_sockets: 1,
+          transport_module: Heliostat.RoutedUDP,
+          handler_module: Heliostat.TestHandler,
+          handler_options: [test_pid: self()]
+        ],
+        opts
+      )
+
+    server = start_supervised!({Heliostat, opts})
+    {_ip, port} = server |> Server.socket_pool() |> SocketPool.local_info()
+    {server, port}
+  end
+
+  defp client do
+    {:ok, client} = UDP.open(0, [])
+    client
+  end
+
+  defp send_packet(client, port, data), do: :ok = UDP.send(client, {{127, 0, 0, 1}, port}, data)
+
+  defp sessions(server) do
+    server
+    |> Server.handler_supervisor()
+    |> DynamicSupervisor.count_children()
+    |> Map.get(:active)
+  end
+
+  test "{:new, key} starts one session per key, whatever address the packets come from" do
+    {server, port} = start_server()
+    first = client()
+    second = client()
+
+    send_packet(first, port, "new:a:one")
+    assert {:ok, {_, ^port, "1:new:a:one"}} = UDP.recv(first, 0, 1000)
+
+    # Same key from another address: the same session gets it, and replies
+    # to the address it started with
+    send_packet(second, port, "new:a:two")
+    assert {:ok, {_, ^port, "2:new:a:two"}} = UDP.recv(first, 0, 1000)
+
+    assert sessions(server) == 1
+  end
+
+  test "{:existing, key} reaches a running session" do
+    {_server, port} = start_server()
+    client = client()
+
+    send_packet(client, port, "new:a:one")
+    assert {:ok, {_, ^port, "1:new:a:one"}} = UDP.recv(client, 0, 1000)
+
+    send_packet(client, port, "existing:a:two")
+    assert {:ok, {_, ^port, "2:existing:a:two"}} = UDP.recv(client, 0, 1000)
+  end
+
+  test "{:existing, key} never starts a session" do
+    {server, port} = start_server()
+    client = client()
+
+    send_packet(client, port, "existing:b:hello")
+
+    assert {:error, :timeout} = UDP.recv(client, 0, 200)
+    refute_received {:handler, _, {:session, _}}
+    assert sessions(server) == 0
+  end
+
+  test "{:reply, data} answers the sender without a session" do
+    {server, port} = start_server()
+    client = client()
+
+    send_packet(client, port, "reply:_:ping")
+
+    assert {:ok, {_, ^port, "pong"}} = UDP.recv(client, 0, 1000)
+    assert sessions(server) == 0
+  end
+
+  test ":drop ignores the packet" do
+    {server, port} = start_server()
+    client = client()
+
+    send_packet(client, port, "garbage")
+
+    assert {:error, :timeout} = UDP.recv(client, 0, 200)
+    assert sessions(server) == 0
+  end
+
+  test "a :multiplexed transport gets a receiver per socket" do
+    {server, _port} = start_server(num_sockets: 3)
+
+    children = server |> Server.listener_pool() |> Supervisor.which_children()
+
+    assert length(children) == 3
+    assert Enum.all?(children, &match?({{Receiver, _}, _, _, _}, &1))
+  end
+end

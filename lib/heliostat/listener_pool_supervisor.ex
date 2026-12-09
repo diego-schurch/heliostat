@@ -1,7 +1,7 @@
 defmodule Heliostat.ListenerPoolSupervisor do
   @moduledoc false
-  # Starts the server's listeners and restarts any that crash: a Receiver per
-  # UDP socket, or num_acceptors Acceptors for DTLS
+  # Starts the server's listeners and restarts any that crash: num_acceptors
+  # Acceptors for an :accept transport (DTLS), else a Receiver per socket
 
   use Supervisor
 
@@ -14,7 +14,11 @@ defmodule Heliostat.ListenerPoolSupervisor do
 
   @impl Supervisor
   def init({server, %ServerConfig{} = config}) do
-    module = if config.transport_module.connection_oriented?(), do: Acceptor, else: Receiver
+    module =
+      case config.transport_module.mode() do
+        :accept -> Acceptor
+        mode when mode in [:datagram, :multiplexed] -> Receiver
+      end
 
     children =
       for id <- 1..ServerConfig.num_listeners(config) do
