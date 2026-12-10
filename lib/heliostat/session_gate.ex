@@ -6,7 +6,7 @@ defmodule Heliostat.SessionGate do
   # How it closes depends on the transport's mode:
   #   :datagram, :multiplexed - receivers also feed existing sessions, so they
   #     keep running and check open?/1 before starting a session
-  #   :accept - sessions own their sockets, so the acceptors are stopped
+  #   :connection - sessions own their sockets, so the acceptors are stopped
 
   alias Heliostat.{ListenerPoolSupervisor, Server, ServerConfig}
 
@@ -25,7 +25,7 @@ defmodule Heliostat.SessionGate do
       registry ->
         put_status(registry, :suspended)
 
-        if mode(registry) == :accept do
+        if mode(registry) == :connection do
           _ = Supervisor.terminate_child(server, ListenerPoolSupervisor)
         end
 
@@ -56,7 +56,7 @@ defmodule Heliostat.SessionGate do
   def open?(registry), do: get(registry, :status) == :running
 
   # The acceptors were stopped by suspend/1
-  defp restart_listeners(server, :accept) do
+  defp restart_listeners(server, :connection) do
     case Supervisor.restart_child(server, ListenerPoolSupervisor) do
       {:ok, _pid} -> :ok
       {:error, :running} -> :ok

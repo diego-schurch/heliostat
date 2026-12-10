@@ -1,6 +1,6 @@
 defmodule Heliostat.Acceptor do
   @moduledoc false
-  # The :accept mode: accepts clients on the listen socket
+  # The :connection mode: accepts clients on the listen socket
   # and starts a handler for each. Several acceptors share one listen socket
 
   use Task, restart: :permanent

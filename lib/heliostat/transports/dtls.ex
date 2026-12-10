@@ -84,8 +84,8 @@ defmodule Heliostat.Transports.DTLS do
   def secure?, do: true
 
   @impl Transport
-  @spec mode() :: :accept
-  def mode, do: :accept
+  @spec mode() :: :connection
+  def mode, do: :connection
 
   # Never called: DTLS packets arrive on each client's own socket
   @impl Transport

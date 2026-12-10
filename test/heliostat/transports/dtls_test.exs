@@ -41,7 +41,7 @@ defmodule Heliostat.Transports.DTLSTest do
   end
 
   test "gives each client its own socket, so never routes packets" do
-    assert DTLS.mode() == :accept
+    assert DTLS.mode() == :connection
     assert DTLS.route("hello", {{127, 0, 0, 1}, 5000}) == :drop
   end
 

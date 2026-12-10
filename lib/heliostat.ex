@@ -28,10 +28,10 @@ defmodule Heliostat do
   * `:transport_options` - passed to the transport's `open/2`
   * `:num_sockets` - sockets sharing the port, in the `:datagram` and `:multiplexed`
     modes. Defaults to the number of schedulers
-  * `:num_acceptors` - processes accepting clients, in the `:accept` mode. Defaults to `10`
+  * `:num_acceptors` - processes accepting clients, in the `:connection` mode. Defaults to `10`
   * `:recv_timeout` - ms each `recv` on a shared socket waits before retrying.
     Defaults to `1_000`
-  * `:handshake_timeout` - ms allowed for a handshake, in the `:accept` mode.
+  * `:handshake_timeout` - ms allowed for a handshake, in the `:connection` mode.
     Defaults to `15_000`
   * `:genserver_options` - passed to each handler's `GenServer.start_link/3`
   * `:supervisor_options` - not used yet
@@ -112,7 +112,7 @@ defmodule Heliostat do
   Stops accepting new sessions; existing ones keep running.
 
   In the `:datagram` and `:multiplexed` modes, packets that would start a session
-  are dropped. In the `:accept` mode the acceptors stop, so new clients wait until
+  are dropped. In the `:connection` mode the acceptors stop, so new clients wait until
   `resume/1` or their own timeout. See `Heliostat.Transport` for the modes.
   """
   @spec suspend(server()) :: :ok | :error

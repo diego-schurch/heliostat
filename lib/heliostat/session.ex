@@ -57,8 +57,8 @@ defmodule Heliostat.Session do
   def secure?(%__MODULE__{} = session), do: session.transport_module.secure?()
 
   @doc false
-  # Whether this session owns its own socket (the :accept mode) rather
+  # Whether this session owns its own socket (the :connection mode) rather
   # than sharing the server's socket (:datagram and :multiplexed)
   @spec owns_socket?(t()) :: boolean()
-  def owns_socket?(%__MODULE__{} = session), do: session.transport_module.mode() == :accept
+  def owns_socket?(%__MODULE__{} = session), do: session.transport_module.mode() == :connection
 end

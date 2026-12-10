@@ -1,7 +1,7 @@
 defmodule Heliostat.ListenerPoolSupervisor do
   @moduledoc false
   # Starts the server's listeners and restarts any that crash: num_acceptors
-  # Acceptors for an :accept transport, else a Receiver per socket
+  # Acceptors for a :connection transport, else a Receiver per socket
 
   use Supervisor
 
@@ -16,7 +16,7 @@ defmodule Heliostat.ListenerPoolSupervisor do
   def init({server, %ServerConfig{} = config}) do
     module =
       case config.transport_module.mode() do
-        :accept -> Acceptor
+        :connection -> Acceptor
         mode when mode in [:datagram, :multiplexed] -> Receiver
       end
 

@@ -5,15 +5,15 @@ defmodule Heliostat.Handler do
 
   Each client gets a **session**: one process running your handler. In the
   `:datagram` and `:multiplexed` modes a session is keyed by what the transport's
-  `c:Heliostat.Transport.route/2` returns; in the `:accept` mode it is a
-  connection. See `Heliostat.Transport` for the modes.
+  `c:Heliostat.Transport.route/2` returns; in the `:connection` mode it is the
+  client's DTLS connection. See `Heliostat.Transport` for the modes.
 
   1. `c:handle_session/2` runs when the session starts, with
-     `:handler_options` as state. In the `:accept` mode this is after the handshake.
+     `:handler_options` as state. In the `:connection` mode this is after the handshake.
   2. `c:handle_packet/3` runs for every packet from the client.
   3. The session ends with one of:
      * `c:handle_close/2` - a callback returned `{:close, state}`, or the
-       client closed its connection (`:accept` mode)
+       client closed its connection (`:connection` mode)
      * `c:handle_timeout/2` - no packet for `:session_timeout` ms
      * `c:handle_error/3` - a callback returned `{:error, reason, state}`, the
        process crashed, or the handshake failed (`{:handshake, reason}`)
@@ -94,7 +94,7 @@ defmodule Heliostat.Handler do
                {atom(), Heliostat.Transport.session_key()} | nil}
             ) :: GenServer.on_start()
       def start_link({handler_options, genserver_options, session, registration}) do
-        # Registering under the route key makes session start atomic. :accept
+        # Registering under the route key makes session start atomic. :connection
         # sessions aren't registered, since they own their socket
         options =
           case registration do
@@ -277,7 +277,7 @@ defmodule Heliostat.Handler do
   end
 
   @doc false
-  # Closes a socket the session owns (:accept mode); shared sockets belong to the pool
+  # Closes a socket the session owns (:connection mode); shared sockets belong to the pool
   @spec close_session(Heliostat.Session.t()) :: :ok
   def close_session(session) do
     if Heliostat.Session.owns_socket?(session) do
@@ -287,7 +287,7 @@ defmodule Heliostat.Handler do
     :ok
   end
 
-  # Asks an owned socket (:accept mode) for its next packet; on shared sockets
+  # Asks an owned socket (:connection mode) for its next packet; on shared sockets
   # packets come from receivers
   defp await_data(session) do
     if Heliostat.Session.owns_socket?(session) do

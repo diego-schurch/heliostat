@@ -12,7 +12,7 @@ defmodule Heliostat.Transport do
 
   * `:datagram` - one socket receives every client's packets, and receivers
     send each packet to the session `c:route/2` names (UDP)
-  * `:accept` - `c:accept/1` gives each client its own socket, which its
+  * `:connection` - `c:accept/1` gives each client its own socket, which its
     session owns (DTLS)
   * `:multiplexed` - like `:datagram` at the socket, but each session runs a
     connection protocol over its packets, as QUIC does. Sessions share the
@@ -45,7 +45,7 @@ defmodule Heliostat.Transport do
   @type shutdown_how() :: :read | :write | :read_write
 
   @typedoc "How clients reach their sessions, described in the module docs."
-  @type mode() :: :datagram | :accept | :multiplexed
+  @type mode() :: :datagram | :connection | :multiplexed
 
   @typedoc "A key naming a session, unique within one server."
   @type session_key() :: term()
@@ -151,7 +151,7 @@ defmodule Heliostat.Transport do
 
   @doc """
   Decides which session a packet from `peer` belongs to. Receivers call it for
-  every packet in the `:datagram` and `:multiplexed` modes; `:accept` transports
+  every packet in the `:datagram` and `:multiplexed` modes; `:connection` transports
   route by socket and are never asked.
   """
   @callback route(data :: binary(), peer :: socket_info()) :: route()
