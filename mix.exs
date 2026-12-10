@@ -1,6 +1,8 @@
 defmodule Heliostat.MixProject do
   use Mix.Project
 
+  @source_url "https://github.com/diego-schurch/heliostat"
+
   def project do
     [
       app: :heliostat,
@@ -10,16 +12,15 @@ defmodule Heliostat.MixProject do
       deps: deps(),
       description:
         "A datagram server for Elixir with pluggable transports, inspired by Thousand Island.",
-      package: package()
+      package: package(),
+      source_url: @source_url
     ]
   end
 
   defp package do
     [
       licenses: ["MIT"],
-      # TODO: add the repository URL once it's published, e.g.
-      # links: %{"GitHub" => "https://github.com/<user>/heliostat"}
-      links: %{},
+      links: %{"GitHub" => @source_url},
       files: ~w(lib mix.exs README.md LICENSE)
     ]
   end
