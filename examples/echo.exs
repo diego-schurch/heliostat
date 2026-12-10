@@ -10,8 +10,8 @@ defmodule Echo do
   use Heliostat.Handler
 
   @impl Heliostat.Handler
-  def handle_packet(data, socket, state) do
-    Heliostat.Socket.send(socket, data)
+  def handle_packet(data, session, state) do
+    Heliostat.Session.send(session, data)
     {:continue, state}
   end
 end

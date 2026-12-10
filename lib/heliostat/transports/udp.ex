@@ -104,8 +104,8 @@ defmodule Heliostat.Transports.UDP do
 
   # Each client address is a session, started by its first packet
   @impl Transport
-  @spec route(binary(), Transport.socket_info()) :: {:new, Transport.socket_info()}
-  def route(_data, peer), do: {:new, peer}
+  @spec route(binary(), Transport.socket_info()) :: {:session, Transport.socket_info()}
+  def route(_data, peer), do: {:session, peer}
 
   # UDP has no connections, so these pass the socket through unchanged
   @impl Transport

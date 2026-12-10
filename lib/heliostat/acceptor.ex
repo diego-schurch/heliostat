@@ -42,7 +42,7 @@ defmodule Heliostat.Acceptor do
     transport = config.transport_module
 
     with {:ok, peer} <- transport.peername(socket),
-         session = Heliostat.Socket.new(socket, transport, peer, config.session_timeout),
+         session = Heliostat.Session.new(socket, transport, peer, config.session_timeout),
          # No registry: the session owns its socket, so no routing is needed
          args = {config.handler_options, config.genserver_options, session, nil},
          {:ok, pid} <-

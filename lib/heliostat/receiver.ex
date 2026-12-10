@@ -50,7 +50,7 @@ defmodule Heliostat.Receiver do
           send(pid, {:heliostat_packet, data})
         end
 
-      {:new, key} ->
+      {:session, key} ->
         with {:ok, pid} <- find_or_start_handler(config, socket, handler_supervisor, peer, key) do
           send(pid, {:heliostat_packet, data})
         end
@@ -84,7 +84,7 @@ defmodule Heliostat.Receiver do
   end
 
   defp start_handler(config, socket, handler_supervisor, peer, key) do
-    session = Heliostat.Socket.new(socket, config.transport_module, peer, config.session_timeout)
+    session = Heliostat.Session.new(socket, config.transport_module, peer, config.session_timeout)
     args = {config.handler_options, config.genserver_options, session, {config.registry, key}}
 
     case DynamicSupervisor.start_child(handler_supervisor, {config.handler_module, args}) do

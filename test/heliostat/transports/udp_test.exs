@@ -32,7 +32,7 @@ defmodule Heliostat.Transports.UDPTest do
     peer = {{127, 0, 0, 1}, 5000}
 
     assert UDP.mode() == :datagram
-    assert UDP.route("hello", peer) == {:new, peer}
+    assert UDP.route("hello", peer) == {:session, peer}
   end
 
   test "connection callbacks pass the socket through" do

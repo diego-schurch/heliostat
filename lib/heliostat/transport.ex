@@ -53,15 +53,15 @@ defmodule Heliostat.Transport do
   @typedoc """
   Returned by `c:route/2`:
 
+  * `{:session, key}` - deliver to the session with this key, starting one if
+    there is none
   * `{:existing, key}` - deliver to the session with this key; drop the packet
     if there is none
-  * `{:new, key}` - deliver to the session with this key, starting one if
-    there is none
   * `{:reply, data}` - send `data` back to the sender, without a session
   * `:drop` - ignore the packet
   """
   @type route() ::
-          {:existing, session_key()} | {:new, session_key()} | {:reply, iodata()} | :drop
+          {:session, session_key()} | {:existing, session_key()} | {:reply, iodata()} | :drop
 
   @typedoc "Returned by `c:open/2`."
   @type on_socket_open() :: {:ok, socket()} | {:error, term()}

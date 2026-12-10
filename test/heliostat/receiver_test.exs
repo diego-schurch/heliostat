@@ -3,7 +3,7 @@ defmodule Heliostat.RoutedUDP do
   # UDP in the :multiplexed mode, routed by the packet's text, so tests can
   # drive every route/2 result. Packets are "<action>:<key>:<payload>":
   #
-  #   new:<key>:...       -> {:new, key}
+  #   session:<key>:...   -> {:session, key}
   #   existing:<key>:...  -> {:existing, key}
   #   reply:<key>:...     -> {:reply, "pong"}
   #   anything else       -> :drop
@@ -18,7 +18,7 @@ defmodule Heliostat.RoutedUDP do
   @impl true
   def route(data, _peer) do
     case String.split(data, ":", parts: 3) do
-      ["new", key, _payload] -> {:new, key}
+      ["session", key, _payload] -> {:session, key}
       ["existing", key, _payload] -> {:existing, key}
       ["reply", _key, _payload] -> {:reply, "pong"}
       _ -> :drop
@@ -103,18 +103,18 @@ defmodule Heliostat.ReceiverTest do
     |> Map.get(:active)
   end
 
-  test "{:new, key} starts one session per key, whatever address the packets come from" do
+  test "{:session, key} starts one session per key, whatever address the packets come from" do
     {server, port} = start_server()
     first = client()
     second = client()
 
-    send_packet(first, port, "new:a:one")
-    assert {:ok, {_, ^port, "1:new:a:one"}} = UDP.recv(first, 0, 1000)
+    send_packet(first, port, "session:a:one")
+    assert {:ok, {_, ^port, "1:session:a:one"}} = UDP.recv(first, 0, 1000)
 
     # Same key from another address: the same session gets it, and replies
     # to the address it started with
-    send_packet(second, port, "new:a:two")
-    assert {:ok, {_, ^port, "2:new:a:two"}} = UDP.recv(first, 0, 1000)
+    send_packet(second, port, "session:a:two")
+    assert {:ok, {_, ^port, "2:session:a:two"}} = UDP.recv(first, 0, 1000)
 
     assert sessions(server) == 1
   end
@@ -123,8 +123,8 @@ defmodule Heliostat.ReceiverTest do
     {_server, port} = start_server()
     client = client()
 
-    send_packet(client, port, "new:a:one")
-    assert {:ok, {_, ^port, "1:new:a:one"}} = UDP.recv(client, 0, 1000)
+    send_packet(client, port, "session:a:one")
+    assert {:ok, {_, ^port, "1:session:a:one"}} = UDP.recv(client, 0, 1000)
 
     send_packet(client, port, "existing:a:two")
     assert {:ok, {_, ^port, "2:existing:a:two"}} = UDP.recv(client, 0, 1000)

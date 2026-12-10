@@ -1,12 +1,12 @@
-defmodule Heliostat.Socket do
+defmodule Heliostat.Session do
   @moduledoc """
-  The socket a `Heliostat.Handler` gets: the server socket plus the client's
-  address. `send/2` replies to that client.
+  A client's session, as a `Heliostat.Handler` sees it: the server's socket, the
+  client's address and the session's timeout. `send/2` replies to that client.
   """
 
   alias Heliostat.Transport
 
-  @typedoc "A session's socket."
+  @typedoc "A client's session."
   @type t :: %__MODULE__{
           socket: Transport.socket(),
           transport_module: module(),
@@ -40,25 +40,25 @@ defmodule Heliostat.Socket do
 
   @doc "Sends a datagram to the session's client."
   @spec send(t(), iodata()) :: Transport.on_send()
-  def send(%__MODULE__{} = socket, data) do
-    socket.transport_module.send(socket.socket, socket.peer, data)
+  def send(%__MODULE__{} = session, data) do
+    session.transport_module.send(session.socket, session.peer, data)
   end
 
   @doc "Returns the client's address and port."
   @spec peername(t()) :: {:ok, Transport.socket_info()}
-  def peername(%__MODULE__{} = socket), do: {:ok, socket.peer}
+  def peername(%__MODULE__{} = session), do: {:ok, session.peer}
 
   @doc "Returns the server's address and port."
   @spec sockname(t()) :: Transport.on_sockname()
-  def sockname(%__MODULE__{} = socket), do: socket.transport_module.sockname(socket.socket)
+  def sockname(%__MODULE__{} = session), do: session.transport_module.sockname(session.socket)
 
   @doc "Returns whether the transport is encrypted."
   @spec secure?(t()) :: boolean()
-  def secure?(%__MODULE__{} = socket), do: socket.transport_module.secure?()
+  def secure?(%__MODULE__{} = session), do: session.transport_module.secure?()
 
   @doc false
   # Whether this session owns its own socket (the :accept mode) rather
   # than sharing the server's socket (:datagram and :multiplexed)
   @spec owns_socket?(t()) :: boolean()
-  def owns_socket?(%__MODULE__{} = socket), do: socket.transport_module.mode() == :accept
+  def owns_socket?(%__MODULE__{} = session), do: session.transport_module.mode() == :accept
 end
