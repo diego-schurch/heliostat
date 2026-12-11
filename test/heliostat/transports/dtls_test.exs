@@ -1,114 +1,120 @@
 defmodule Heliostat.Transports.DTLSTest do
   use ExUnit.Case, async: true
 
+  alias Heliostat.TestCerts
   alias Heliostat.Transports.DTLS
 
-  setup_all do
-    %{server_options: Heliostat.TestCerts.server_options()}
+  @peer {{127, 0, 0, 1}, 5000}
+
+  # A DTLS 1.2 record header (type, version, epoch, sequence, length), then a
+  # handshake message type
+  defp record(type, epoch, handshake_type) do
+    <<type, 254, 253, epoch::16, 0::48, 1::16, handshake_type, "rest">>
   end
 
-  # Opens a listen socket and connects one client, returning the server's
-  # handshaken socket for that client and the client's socket
-  defp connect(server_options) do
-    {:ok, listen} = DTLS.open_socket(0, server_options)
-    {:ok, {_, port}} = DTLS.sockname(listen)
-    test = self()
+  describe "route/3" do
+    test "only a ClientHello may start a session" do
+      assert DTLS.route(record(22, 0, 1), @peer, nil) == {:session, @peer}
+    end
 
-    client =
-      Task.async(fn ->
-        {:ok, socket} =
-          :ssl.connect(
-            {127, 0, 0, 1},
-            port,
-            [protocol: :dtls, mode: :binary, active: false, verify: :verify_none],
-            5_000
-          )
+    test "other handshake messages need a session" do
+      # ClientKeyExchange
+      assert DTLS.route(record(22, 0, 16), @peer, nil) == {:existing, @peer}
+      # Encrypted handshake (epoch 1)
+      assert DTLS.route(record(22, 1, 1), @peer, nil) == {:existing, @peer}
+    end
 
-        # Hand the socket to the test process, so it outlives this task
-        :ok = :ssl.controlling_process(socket, test)
-        socket
-      end)
-
-    {:ok, accepted} = DTLS.accept(listen)
-    {:ok, server} = DTLS.handshake(accepted, 5_000)
-    client = Task.await(client)
-
-    %{listen: listen, port: port, server: server, client: client}
+    test "application data, alerts and garbage need a session" do
+      assert DTLS.route(record(23, 1, 0), @peer, nil) == {:existing, @peer}
+      assert DTLS.route(record(21, 0, 0), @peer, nil) == {:existing, @peer}
+      assert DTLS.route("hello", @peer, nil) == {:existing, @peer}
+      assert DTLS.route(<<>>, @peer, nil) == {:existing, @peer}
+    end
   end
 
-  test "is secure" do
+  test "is secure and runs a session protocol" do
     assert DTLS.secure?()
+    assert Heliostat.Transport.session_protocol?(DTLS)
   end
 
-  test "gives each client its own socket, so never routes packets" do
-    assert DTLS.mode() == :connection
-    assert DTLS.route("hello", {{127, 0, 0, 1}, 5000}) == :drop
+  test "opens a UDP socket, leaving out the DTLS options" do
+    options = [certfile: "cert.pem", keyfile: "key.pem", verify: :verify_peer, cacerts: []]
+
+    {:ok, socket} = DTLS.open_socket(0, options)
+
+    assert {:ok, [mode: :binary]} = DTLS.getopts(socket, [:mode])
+    DTLS.close_socket(socket)
   end
 
-  test "accepts a client, completes the handshake and exchanges data", %{server_options: opts} do
-    %{server: server, client: client} = connect(opts)
+  describe "validate_peer_cert/2" do
+    test "accepts a certificate issued by a trusted CA" do
+      cacerts = TestCerts.server_options()[:cacerts]
+      cert = TestCerts.client_options()[:cert]
 
-    :ok = :ssl.send(client, "ping")
-    assert {:ok, "ping"} = DTLS.recv(server, 0, 1_000)
+      assert DTLS.validate_peer_cert(cert, cacerts) == :ok
+    end
 
-    # The destination is ignored, since the socket belongs to one client
-    :ok = DTLS.send(server, :ignored, "pong")
-    assert {:ok, "pong"} = :ssl.recv(client, 0, 1_000)
+    test "rejects a certificate from another CA" do
+      cacerts = TestCerts.server_options()[:cacerts]
+      cert = TestCerts.other_client_options()[:cert]
+
+      # Both test CAs have the same name, so the issuer matches but the signature doesn't
+      assert DTLS.validate_peer_cert(cert, cacerts) == {:error, :invalid_signature}
+    end
+
+    test "accepts a pinned self-signed certificate, and no other" do
+      %{cert: pinned} = :public_key.pkix_test_root_cert(~c"pinned", key: {:rsa, 2048, 65_537})
+      %{cert: other} = :public_key.pkix_test_root_cert(~c"other", key: {:rsa, 2048, 65_537})
+
+      assert DTLS.validate_peer_cert(pinned, [pinned]) == :ok
+      assert DTLS.validate_peer_cert(other, [pinned]) == {:error, :unknown_ca}
+    end
   end
 
-  test "reports the client's address and the connection details", %{server_options: opts} do
-    %{server: server, client: client, port: port} = connect(opts)
-    {:ok, {_, client_port}} = :ssl.sockname(client)
-
-    assert {:ok, {{127, 0, 0, 1}, ^client_port}} = DTLS.peername(server)
-    assert {:ok, {_, ^port}} = DTLS.sockname(server)
-    assert {:ok, info} = DTLS.connection_information(server)
-    assert info[:protocol] == :"dtlsv1.2"
+  @tag :no_ex_dtls
+  test "init fails without ExDTLS" do
+    assert DTLS.init(TestCerts.server_options()) == {:error, {:missing_dependency, :ex_dtls}}
   end
 
-  test "has no peer certificate when the client sends none", %{server_options: opts} do
-    %{server: server} = connect(opts)
+  describe "init/1" do
+    @describetag :ex_dtls
 
-    assert {:error, :no_peercert} = DTLS.peercert(server)
-  end
+    test "takes a DER certificate and key" do
+      assert {:ok, %{verify: :verify_none}} = DTLS.init(TestCerts.server_options())
+    end
 
-  test "forces binary mode and rejects changing it", %{server_options: opts} do
-    {:ok, listen} = DTLS.open_socket(0, [mode: :list] ++ opts)
+    @tag :tmp_dir
+    test "reads PEM files", %{tmp_dir: dir} do
+      options = TestCerts.server_options()
+      certfile = Path.join(dir, "cert.pem")
+      keyfile = Path.join(dir, "key.pem")
 
-    assert {:ok, [mode: :binary]} = DTLS.getopts(listen, [:mode])
-    assert {:error, :einval} = DTLS.setopts(listen, mode: :list)
-    assert :ok = DTLS.setopts(listen, active: false)
-  end
+      File.write!(
+        certfile,
+        :public_key.pem_encode([{:Certificate, options[:cert], :not_encrypted}])
+      )
 
-  test "only one listen socket can be open per port", %{server_options: opts} do
-    {:ok, listen} = DTLS.open_socket(0, opts)
-    {:ok, {_, port}} = DTLS.sockname(listen)
+      {key_type, key_der} = options[:key]
+      File.write!(keyfile, :public_key.pem_encode([{key_type, key_der, :not_encrypted}]))
 
-    assert {:error, :already_listening} = DTLS.open_socket(port, opts)
-  end
+      assert {:ok, state} = DTLS.init(certfile: certfile, keyfile: keyfile)
+      assert state.cert == options[:cert]
+      assert state.key == key_der
+    end
 
-  test "transfers a client socket to another process", %{server_options: opts} do
-    %{server: server, client: client} = connect(opts)
-    test = self()
+    test "needs a certificate and a key" do
+      options = TestCerts.server_options()
 
-    owner =
-      spawn(fn ->
-        receive do
-          :go -> send(test, {:received, DTLS.recv(server, 0, 1_000)})
-        end
-      end)
+      assert DTLS.init([]) == {:error, :no_certificate}
+      assert DTLS.init(cert: options[:cert]) == {:error, :no_key}
+      assert {:error, {:file, "missing.pem", :enoent}} = DTLS.init(certfile: "missing.pem")
+    end
 
-    :ok = DTLS.controlling_process(server, owner)
-    :ok = :ssl.send(client, "hello")
-    send(owner, :go)
+    test ":verify_peer needs CA certificates" do
+      options = Keyword.take(TestCerts.server_options(), [:cert, :key])
 
-    assert_receive {:received, {:ok, "hello"}}
-  end
-
-  test "close_socket closes the socket", %{server_options: opts} do
-    {:ok, listen} = DTLS.open_socket(0, opts)
-
-    assert :ok = DTLS.close_socket(listen)
-    assert {:error, _} = DTLS.sockname(listen)
+      assert DTLS.init([verify: :verify_peer] ++ options) == {:error, :no_cacerts}
+      assert DTLS.init([verify: :maybe] ++ options) == {:error, {:invalid_verify, :maybe}}
+    end
   end
 end

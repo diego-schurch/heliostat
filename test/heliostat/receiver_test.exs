@@ -1,7 +1,7 @@
 defmodule Heliostat.RoutedUDP do
   @moduledoc false
-  # UDP in the :multiplexed mode, routed by the packet's text, so tests can
-  # drive every route/2 result. Packets are "<action>:<key>:<payload>":
+  # UDP routed by the packet's text, so tests can drive every route/3 result.
+  # Packets are "<action>:<key>:<payload>":
   #
   #   session:<key>:...   -> {:session, key}
   #   existing:<key>:...  -> {:existing, key}
@@ -13,10 +13,7 @@ defmodule Heliostat.RoutedUDP do
   @behaviour Heliostat.Transport
 
   @impl true
-  def mode, do: :multiplexed
-
-  @impl true
-  def route(data, _peer) do
+  def route(data, _peer, _state) do
     case String.split(data, ":", parts: 3) do
       ["session", key, _payload] -> {:session, key}
       ["existing", key, _payload] -> {:existing, key}
@@ -46,23 +43,7 @@ defmodule Heliostat.RoutedUDP do
   @impl true
   defdelegate getstat(socket), to: UDP
   @impl true
-  defdelegate controlling_process(socket, pid), to: UDP
-  @impl true
   defdelegate secure?(), to: UDP
-  @impl true
-  defdelegate accept(socket), to: UDP
-  @impl true
-  defdelegate handshake(socket), to: UDP
-  @impl true
-  defdelegate handshake(socket, timeout), to: UDP
-  @impl true
-  defdelegate shutdown(socket, how), to: UDP
-  @impl true
-  defdelegate peername(socket), to: UDP
-  @impl true
-  defdelegate peercert(socket), to: UDP
-  @impl true
-  defdelegate connection_information(socket), to: UDP
 end
 
 defmodule Heliostat.ReceiverTest do
@@ -161,7 +142,31 @@ defmodule Heliostat.ReceiverTest do
     assert sessions(server) == 0
   end
 
-  test "a :multiplexed transport gets a receiver per socket" do
+  test ":max_new_sessions_per_ip caps the sessions an address starts each second" do
+    {server, port} = start_server(max_new_sessions_per_ip: 2)
+    client = client()
+
+    send_packet(client, port, "session:a:one")
+    assert {:ok, {_, ^port, "1:session:a:one"}} = UDP.recv(client, 0, 1000)
+    send_packet(client, port, "session:b:one")
+    assert {:ok, {_, ^port, "1:session:b:one"}} = UDP.recv(client, 0, 1000)
+
+    # A third from the same address is over the limit, even from another port
+    send_packet(client(), port, "session:c:one")
+
+    # Existing sessions still get their packets. One receiver handles packets
+    # in order, so the reply also means "c" was already turned away
+    send_packet(client, port, "session:a:two")
+    assert {:ok, {_, ^port, "2:session:a:two"}} = UDP.recv(client, 0, 1000)
+    assert sessions(server) == 2
+
+    # The next second allows new ones again
+    Process.sleep(1_100)
+    send_packet(client, port, "session:c:two")
+    assert {:ok, {_, ^port, "1:session:c:two"}} = UDP.recv(client, 0, 1000)
+  end
+
+  test "every socket gets a receiver" do
     {server, _port} = start_server(num_sockets: 3)
 
     children = server |> Server.listener_pool() |> Supervisor.which_children()

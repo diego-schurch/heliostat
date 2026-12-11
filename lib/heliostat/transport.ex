@@ -3,28 +3,27 @@ defmodule Heliostat.Transport do
   The behaviour a transport implements, plus helpers shared by transports.
 
   Heliostat ships `Heliostat.Transports.UDP` and `Heliostat.Transports.DTLS`.
-  Callbacks that only apply to one mode pass the socket through, return an
-  error or drop the packet in the others.
+  Every transport works the same way: the server's sockets receive every
+  client's packets, receivers ask `c:route/3` which session each packet
+  belongs to, and the session handles it.
 
-  ## Modes
+  ## Session protocols
 
-  `c:mode/0` says how clients reach their sessions:
-
-  * `:datagram` - one socket receives every client's packets, and receivers
-    send each packet to the session `c:route/2` names (UDP)
-  * `:connection` - `c:accept/1` gives each client its own socket, which its
-    session owns (DTLS)
-  * `:multiplexed` - like `:datagram` at the socket, but each session runs a
-    connection protocol over its packets, as QUIC does. Sessions share the
-    server's socket
+  A transport that runs a protocol inside each session, such as DTLS, also
+  implements the optional session callbacks (`c:session_init/2` and the
+  others). Packets then pass through them before the handler sees them:
+  `c:session_recv/2` answers handshakes, decrypts data and asks for timers,
+  and `c:session_send/2` encrypts what the handler sends. The handler's
+  `c:Heliostat.Handler.handle_session/2` runs once the protocol reports
+  `:established`. A transport without them, such as UDP, hands packets to the
+  handler as they arrive.
   """
 
-  @typedoc "A UDP, Unix or DTLS socket."
-  @type socket() :: :inet.socket() | :ssl.sslsocket()
+  @typedoc "A UDP or Unix datagram socket."
+  @type socket() :: :inet.socket()
 
-  @typedoc "Options for `c:open_socket/2`."
-  @type socket_options() ::
-          [:inet.inet_backend() | :gen_udp.open_option()] | [:ssl.tls_server_option()]
+  @typedoc "Options for `c:open_socket/2`, and for `c:init/1` when it is implemented."
+  @type socket_options() :: [:inet.inet_backend() | :gen_udp.open_option() | {atom(), term()}]
 
   @typedoc "An IP address, or `{:local, path}` for Unix sockets."
   @type address() :: :inet.ip_address() | :inet.local_address()
@@ -41,17 +40,14 @@ defmodule Heliostat.Transport do
   @typedoc "Options for `c:setopts/2`."
   @type socket_set_options() :: [:inet.socket_setopt()]
 
-  @typedoc "Which direction `c:shutdown/2` closes."
-  @type shutdown_how() :: :read | :write | :read_write
-
-  @typedoc "How clients reach their sessions, described in the module docs."
-  @type mode() :: :datagram | :connection | :multiplexed
+  @typedoc "What `c:init/1` returns for the whole server, passed to `c:route/3` and `c:session_init/2`."
+  @type transport_state() :: term()
 
   @typedoc "A key naming a session, unique within one server."
   @type session_key() :: term()
 
   @typedoc """
-  Returned by `c:route/2`:
+  Returned by `c:route/3`:
 
   * `{:session, key}` - deliver to the session with this key, starting one if
     there is none
@@ -62,6 +58,30 @@ defmodule Heliostat.Transport do
   """
   @type route() ::
           {:session, session_key()} | {:existing, session_key()} | {:reply, iodata()} | :drop
+
+  @typedoc "One session's protocol state, from `c:session_init/2`. Any term but `nil`."
+  @type protocol() :: term()
+
+  @typedoc """
+  What a session protocol asks the session to do, in order:
+
+  * `{:send, datagram}` - send a datagram to the client
+  * `{:data, binary}` - application data for `c:Heliostat.Handler.handle_packet/3`
+  * `:established` - the handshake is done; the handler's
+    `c:Heliostat.Handler.handle_session/2` runs
+  * `{:timer, ms}` - call `c:session_timer/1` after `ms`, replacing any
+    earlier timer; `{:timer, :cancel}` cancels it
+  * `:closed` - the client closed the session
+  """
+  @type action() ::
+          {:send, iodata()}
+          | {:data, binary()}
+          | :established
+          | {:timer, non_neg_integer() | :cancel}
+          | :closed
+
+  @typedoc "Returned by `c:session_recv/2` and `c:session_timer/1`."
+  @type on_session_event() :: {:ok, [action()], protocol()} | {:error, term()}
 
   @typedoc "Returned by `c:open_socket/2`."
   @type on_socket_open() :: {:ok, socket()} | {:error, term()}
@@ -81,34 +101,12 @@ defmodule Heliostat.Transport do
   @typedoc "Returned by `c:send/3`."
   @type on_send() :: :ok | {:error, term()}
 
-  @typedoc "UDP returns the sender with the data; a DTLS socket has one client."
+  @typedoc "A packet with its sender."
   @type on_recv() ::
           {:ok, {address(), :inet.port_number(), binary()}}
-          | {:ok, binary()}
           | {:error, :closed | :timeout | :inet.posix()}
 
-  @typedoc "Returned by `c:accept/1`."
-  @type on_accept() :: {:ok, socket()} | {:error, :closed | :timeout | :ssl.error_alert()}
-
-  @typedoc "Returned by `c:handshake/1`."
-  @type on_handshake() :: {:ok, socket()} | {:error, :closed | :timeout | :ssl.error_alert()}
-
-  @typedoc "Returned by `c:controlling_process/2`."
-  @type on_controlling_process() ::
-          :ok | {:error, :closed | :not_owner | :badarg | :inet.posix()}
-
-  @typedoc "Returned by `c:shutdown/2`."
-  @type on_shutdown() :: :ok | {:error, :inet.posix()}
-
-  @typedoc "Returned by `c:peername/1`."
-  @type on_peername() :: {:ok, socket_info()} | {:error, :inet.posix()}
-
-  @typedoc "Returned by `c:peercert/1`."
-  @type on_peercert() :: {:ok, :public_key.der_encoded()} | {:error, reason :: any()}
-
-  @typedoc "Returned by `c:connection_information/1`."
-  @type on_connection_information() ::
-          {:ok, :ssl.connection_info()} | {:error, reason :: any()}
+  # Sockets
 
   @doc "Options used unless the user overrides them."
   @callback default_options() :: socket_options()
@@ -116,16 +114,16 @@ defmodule Heliostat.Transport do
   @doc "Options always applied, which `c:setopts/2` must not change."
   @callback require_options() :: socket_options()
 
-  @doc "Opens a socket on the port: a datagram socket, or a DTLS listen socket."
+  @doc "Opens a datagram socket on the port."
   @callback open_socket(:inet.port_number(), socket_options()) :: on_socket_open()
 
   @doc "Closes the socket."
   @callback close_socket(socket()) :: on_socket_close()
 
-  @doc "Sends data to the given peer. DTLS ignores the peer."
+  @doc "Sends a datagram to the given peer."
   @callback send(socket(), socket_info(), iodata()) :: on_send()
 
-  @doc "Receives one packet, waiting up to `timeout` ms."
+  @doc "Receives one packet and its sender, waiting up to `timeout` ms."
   @callback recv(socket(), non_neg_integer(), timeout()) :: on_recv()
 
   @doc "Returns the socket's local address and port."
@@ -140,50 +138,86 @@ defmodule Heliostat.Transport do
   @doc "Returns the socket's traffic counters."
   @callback getstat(socket()) :: socket_stats()
 
-  @doc "Makes `pid` the socket's owner."
-  @callback controlling_process(socket(), pid()) :: on_controlling_process()
-
   @doc "Returns whether the transport is encrypted."
   @callback secure?() :: boolean()
 
-  @doc "Returns how clients reach their sessions. See the module docs."
-  @callback mode() :: mode()
+  # Routing
+
+  @doc """
+  Prepares what the whole server shares, such as certificates, once at start.
+  Its result reaches `c:route/3` and `c:session_init/2`. Optional: without it
+  the state is `nil`.
+  """
+  @callback init(socket_options()) :: {:ok, transport_state()} | {:error, term()}
 
   @doc """
   Decides which session a packet from `peer` belongs to. Receivers call it for
-  every packet in the `:datagram` and `:multiplexed` modes; `:connection` transports
-  route by socket and are never asked.
+  every packet, so it must be quick and must not keep state per packet.
   """
-  @callback route(data :: binary(), peer :: socket_info()) :: route()
+  @callback route(data :: binary(), peer :: socket_info(), transport_state()) :: route()
 
-  @doc "Waits for a new client on a listen socket."
-  @callback accept(socket()) :: on_accept()
+  # Session protocols, optional: implement all of them or none
 
-  @doc "Completes the handshake on a new client's socket."
-  @callback handshake(socket()) :: on_handshake()
+  @doc "Starts the protocol for a new session with `peer`."
+  @callback session_init(peer :: socket_info(), transport_state()) ::
+              {:ok, [action()], protocol()} | {:error, term()}
 
-  @doc "Like `c:handshake/1`, waiting up to `timeout` ms."
-  @callback handshake(socket(), timeout()) :: on_handshake()
+  @doc "Handles a datagram from the client."
+  @callback session_recv(data :: binary(), protocol()) :: on_session_event()
 
-  @doc "Closes one direction of the connection."
-  @callback shutdown(socket(), shutdown_how()) :: on_shutdown()
+  @doc """
+  Turns the handler's data into datagrams for the client. The protocol state
+  may not change here, since `Heliostat.Session.send/2` has no way to keep a
+  new one: keep mutable state in a resource, as native engines do.
+  """
+  @callback session_send(data :: iodata(), protocol()) :: {:ok, [iodata()]} | {:error, term()}
 
-  @doc "Returns the connected client's address and port."
-  @callback peername(socket()) :: on_peername()
+  @doc "Runs when the timer from a `{:timer, ms}` action fires."
+  @callback session_timer(protocol()) :: on_session_event()
 
-  @doc "Returns the client's certificate."
-  @callback peercert(socket()) :: on_peercert()
+  @doc "Returns the datagrams that close the session, such as an alert, and frees it."
+  @callback session_close(protocol()) :: [iodata()]
 
-  @doc "Returns details of the secure connection."
-  @callback connection_information(socket()) :: on_connection_information()
+  @optional_callbacks init: 1,
+                      session_init: 2,
+                      session_recv: 2,
+                      session_send: 2,
+                      session_timer: 1,
+                      session_close: 1
+
+  @doc """
+  Returns whether the transport runs a protocol in each session.
+
+      iex> Heliostat.Transport.session_protocol?(Heliostat.Transports.UDP)
+      false
+  """
+  @spec session_protocol?(module()) :: boolean()
+  def session_protocol?(transport) do
+    Code.ensure_loaded?(transport) and function_exported?(transport, :session_init, 2)
+  end
+
+  @doc """
+  Runs the transport's `c:init/1`, or returns `{:ok, nil}` when it has none.
+
+      iex> Heliostat.Transport.init_state(Heliostat.Transports.UDP, [])
+      {:ok, nil}
+  """
+  @spec init_state(module(), socket_options()) :: {:ok, transport_state()} | {:error, term()}
+  def init_state(transport, options) do
+    if Code.ensure_loaded?(transport) and function_exported?(transport, :init, 1) do
+      transport.init(options)
+    else
+      {:ok, nil}
+    end
+  end
 
   @doc """
   Builds the option list for `c:open_socket/2`: `:inet_backend` first, then the
   transport's defaults, the user's options and the required options. Later
   options win.
 
-      iex> Heliostat.Transport.resolve_options(Heliostat.Transports.DTLS, mode: :list)
-      [active: false, mode: :list, protocol: :dtls, mode: :binary]
+      iex> Heliostat.Transport.resolve_options(Heliostat.Transports.UDP, mode: :list)
+      [reuseport: true, reuseport_lb: true, buffer: 65536, active: false, mode: :list, mode: :binary]
   """
   @spec resolve_options(module(), socket_options()) :: socket_options()
   def resolve_options(transport, user_options) do

@@ -25,19 +25,20 @@ defmodule Heliostat do
   * `:port` - defaults to `4000`; `0` lets the OS pick one
   * `:session_timeout` - idle ms before a session ends. Defaults to `60_000`
   * `:transport_module` - `Heliostat.Transports.UDP` (default) or `Heliostat.Transports.DTLS`
-  * `:transport_options` - passed to the transport's `open_socket/2`
-  * `:num_sockets` - sockets sharing the port, in the `:datagram` and `:multiplexed`
-    modes. Defaults to the number of schedulers
-  * `:num_acceptors` - processes accepting clients, in the `:connection` mode. Defaults to `10`
-  * `:recv_timeout` - ms each `recv` on a shared socket waits before retrying.
-    Defaults to `1_000`
-  * `:handshake_timeout` - ms allowed for a handshake, in the `:connection` mode.
-    Defaults to `15_000`
+  * `:transport_options` - passed to the transport's `init/1` and `open_socket/2`
+  * `:num_sockets` - sockets sharing the port, each with its own receiver. Defaults
+    to the number of schedulers
+  * `:max_new_sessions_per_ip` - sessions an IP address may start per second, on
+    each socket; packets over it are dropped. Defaults to `:infinity`. Worth
+    setting for DTLS, where a spoofed address can start handshakes
+  * `:recv_timeout` - ms each `recv` waits before retrying. Defaults to `1_000`
+  * `:handshake_timeout` - ms allowed for a session protocol's handshake, such as
+    DTLS. Defaults to `15_000`
   * `:genserver_options` - passed to each handler's `GenServer.start_link/3`
   * `:supervisor_options` - not used yet
   """
 
-  alias Heliostat.{Server, SessionGate, SocketPool}
+  alias Heliostat.{Server, ServerConfig, SessionGate, SocketPool}
 
   @typedoc "Options for `start_link/1`, described in the module docs."
   @type options :: [
@@ -48,7 +49,7 @@ defmodule Heliostat do
           transport_module: transport_module(),
           transport_options: transport_options(),
           num_sockets: pos_integer(),
-          num_acceptors: pos_integer(),
+          max_new_sessions_per_ip: pos_integer() | :infinity,
           recv_timeout: pos_integer(),
           handshake_timeout: timeout(),
           genserver_options: GenServer.options(),
@@ -94,12 +95,15 @@ defmodule Heliostat do
     }
   end
 
-  @doc "Starts a server linked to the current process."
+  @doc """
+  Starts a server linked to the current process. Returns `{:error, reason}`
+  when the transport can't start, such as DTLS with an unreadable certificate.
+  """
   @spec start_link(options()) :: Supervisor.on_start()
   def start_link(opts) do
-    opts
-    |> Heliostat.ServerConfig.new()
-    |> Heliostat.Server.start_link()
+    with {:ok, config} <- opts |> ServerConfig.new() |> ServerConfig.init_transport() do
+      Server.start_link(config)
+    end
   end
 
   @doc "Stops the server, waiting up to `timeout` ms. Sessions get `c:Heliostat.Handler.handle_shutdown/2`."
@@ -109,11 +113,8 @@ defmodule Heliostat do
   # Suspending: new sessions are blocked, existing ones keep running
 
   @doc """
-  Stops accepting new sessions; existing ones keep running.
-
-  In the `:datagram` and `:multiplexed` modes, packets that would start a session
-  are dropped. In the `:connection` mode the acceptors stop, so new clients wait until
-  `resume/1` or their own timeout. See `Heliostat.Transport` for the modes.
+  Stops accepting new sessions; existing ones keep running. Packets that would
+  start a session are dropped until `resume/1`.
   """
   @spec suspend(server()) :: :ok | :error
   defdelegate suspend(server), to: SessionGate

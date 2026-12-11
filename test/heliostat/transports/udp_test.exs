@@ -21,28 +21,17 @@ defmodule Heliostat.Transports.UDPTest do
   end
 
   test "is not secure" do
-    {:ok, socket} = UDP.open_socket(0, [])
-
     refute UDP.secure?()
-    assert {:error, :not_secure} = UDP.peercert(socket)
-    assert {:error, :not_secure} = UDP.connection_information(socket)
   end
 
   test "routes each packet to a session keyed by the sender's address" do
     peer = {{127, 0, 0, 1}, 5000}
 
-    assert UDP.mode() == :datagram
-    assert UDP.route("hello", peer) == {:session, peer}
+    assert UDP.route("hello", peer, nil) == {:session, peer}
   end
 
-  test "connection callbacks pass the socket through" do
-    {:ok, socket} = UDP.open_socket(0, [])
-
-    assert {:ok, ^socket} = UDP.accept(socket)
-    assert {:ok, ^socket} = UDP.handshake(socket)
-    assert {:ok, ^socket} = UDP.handshake(socket, 1000)
-    assert :ok = UDP.shutdown(socket, :read_write)
-    assert {:error, :enotconn} = UDP.peername(socket)
+  test "has no session protocol" do
+    refute Heliostat.Transport.session_protocol?(UDP)
   end
 
   test "required options override user options" do

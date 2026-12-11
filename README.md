@@ -1,10 +1,11 @@
 # Heliostat
 
-Heliostat is a pure Elixir datagram server with pluggable transports, inspired
+Heliostat is a datagram server for Elixir with pluggable transports, inspired
 heavily by [Thousand Island](https://github.com/mtrudel/thousand_island). Where
 Thousand Island serves TCP and TLS connections, Heliostat serves UDP and DTLS
 clients, and is aimed at services where each client holds a long-lived,
-low-latency session.
+low-latency session. The core is pure Elixir; DTLS uses the optional `ex_dtls`
+package.
 
 ## Usage
 
@@ -45,25 +46,38 @@ children = [{Heliostat, port: 1234, handler_module: Echo}]
 
 All options are listed in the `Heliostat` module docs.
 
-### Transports and modes
+### Transports
 
 Transports implement `Heliostat.Transport`. Two are built in:
 `Heliostat.Transports.UDP` (default, also Unix sockets) and
-`Heliostat.Transports.DTLS` (DTLS 1.2 via `:ssl`).
+`Heliostat.Transports.DTLS` (DTLS 1.2, using
+[ExDTLS](https://hex.pm/packages/ex_dtls)).
+
+Every transport works the same way: the server's sockets receive all packets,
+the transport's `route/3` names the session each packet belongs to, and the
+session handles it. A transport that runs a protocol in each session, like
+DTLS, also implements the session callbacks: the handshake, decryption and
+retransmit timers happen inside the session, and handlers see plain data.
+
+DTLS needs the optional dependency, which needs OpenSSL to build (on macOS,
+`export PKG_CONFIG_PATH=$(brew --prefix openssl@3)/lib/pkgconfig`):
+
+```elixir
+{:ex_dtls, "~> 0.18"}
+```
 
 ```elixir
 {Heliostat,
  port: 1234,
  handler_module: Echo,
  transport_module: Heliostat.Transports.DTLS,
- transport_options: [certfile: "cert.pem", keyfile: "key.pem"]}
+ transport_options: [certfile: "cert.pem", keyfile: "key.pem"],
+ max_new_sessions_per_ip: 20}
 ```
 
-A transport's mode sets how packets find their session:
-
-- `:datagram` - a shared socket; `route/2` maps each packet to a session (UDP)
-- `:connection` - each client gets its own socket (DTLS)
-- `:multiplexed` - a shared socket with a connection protocol per session, as in QUIC
+ExDTLS has no DTLS cookie exchange, so set `:max_new_sessions_per_ip` to limit
+what a spoofed address can start. See `Heliostat.Transports.DTLS` for client
+certificates and limits.
 
 ### Suspend and resume
 
@@ -91,17 +105,16 @@ graph TD;
   Server-->SessionRegistry(SessionRegistry: registry);
   Server-->HandlerSupervisor(DynamicSupervisor);
   Server-->ListenerPoolSupervisor(ListenerPoolSupervisor: supervisor);
-  ListenerPoolSupervisor--"1...n (:datagram, :multiplexed)"-->Receiver(Receiver: task);
-  ListenerPoolSupervisor--"1...n (:connection)"-->Acceptor(Acceptor: task);
+  ListenerPoolSupervisor--"1...n"-->Receiver(Receiver: task);
   HandlerSupervisor--1...n-->Handler(Handler: gen_server);
 ```
 
-- `SocketPool` owns the sockets. Shared-socket modes open several on one port,
-  load-balanced by Linux
+- `SocketPool` owns the sockets: several on one port, load-balanced by Linux
 - `SessionRegistry` maps route keys to sessions and stores the suspend status
-- `DynamicSupervisor` runs one `Handler` per session
-- `Receiver`s read packets and deliver each to its session, starting new ones;
-  `Acceptor`s accept clients and hand each socket to a new handler
+- `DynamicSupervisor` runs one `Handler` per session, which also runs the
+  transport's session protocol (DTLS) when it has one
+- `Receiver`s, one per socket, read packets and deliver each to its session,
+  starting new ones
 
 Each server has its own SessionRegistry, so one node can run many servers.
 
@@ -110,6 +123,8 @@ Each server has its own SessionRegistry, so one node can run many servers.
 ```sh
 mix test
 ```
+
+The DTLS tests run only when `ex_dtls` is installed, so install OpenSSL first.
 
 Open an issue before large changes.
 

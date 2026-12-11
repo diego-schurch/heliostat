@@ -1,7 +1,8 @@
 defmodule Heliostat.Session do
   @moduledoc """
   A client's session, as a `Heliostat.Handler` sees it: the server's socket, the
-  client's address and the session's timeout. `send/2` replies to that client.
+  client's address and the session's timeout. `send/2` replies to that client,
+  through the transport's session protocol when it has one, such as DTLS.
   """
 
   alias Heliostat.Transport
@@ -14,7 +15,11 @@ defmodule Heliostat.Session do
           read_timeout: timeout(),
           read_timer: reference() | nil,
           read_deadline: integer() | nil,
-          timer_deadline: integer() | nil
+          timer_deadline: integer() | nil,
+          protocol: Transport.protocol() | nil,
+          protocol_timer: {reference(), reference()} | nil,
+          handshake_timer: reference() | nil,
+          established: boolean()
         }
 
   defstruct [
@@ -24,7 +29,12 @@ defmodule Heliostat.Session do
     :read_timeout,
     read_timer: nil,
     read_deadline: nil,
-    timer_deadline: nil
+    timer_deadline: nil,
+    # Set only for transports with a session protocol
+    protocol: nil,
+    protocol_timer: nil,
+    handshake_timer: nil,
+    established: false
   ]
 
   @doc false
@@ -38,10 +48,19 @@ defmodule Heliostat.Session do
     }
   end
 
-  @doc "Sends a datagram to the session's client."
+  @doc """
+  Sends data to the session's client. With a session protocol the data is
+  encrypted first, and may leave as more than one datagram.
+  """
   @spec send(t(), iodata()) :: Transport.on_send()
-  def send(%__MODULE__{} = session, data) do
+  def send(%__MODULE__{protocol: nil} = session, data) do
     session.transport_module.send(session.socket, session.peer, data)
+  end
+
+  def send(%__MODULE__{} = session, data) do
+    with {:ok, datagrams} <- session.transport_module.session_send(data, session.protocol) do
+      send_datagrams(session, datagrams)
+    end
   end
 
   @doc "Returns the client's address and port."
@@ -57,8 +76,14 @@ defmodule Heliostat.Session do
   def secure?(%__MODULE__{} = session), do: session.transport_module.secure?()
 
   @doc false
-  # Whether this session owns its own socket (the :connection mode) rather
-  # than sharing the server's socket (:datagram and :multiplexed)
-  @spec owns_socket?(t()) :: boolean()
-  def owns_socket?(%__MODULE__{} = session), do: session.transport_module.mode() == :connection
+  # Sends raw datagrams, stopping at the first error
+  @spec send_datagrams(t(), [iodata()]) :: Transport.on_send()
+  def send_datagrams(%__MODULE__{} = session, datagrams) do
+    Enum.reduce_while(datagrams, :ok, fn datagram, :ok ->
+      case session.transport_module.send(session.socket, session.peer, datagram) do
+        :ok -> {:cont, :ok}
+        error -> {:halt, error}
+      end
+    end)
+  end
 end

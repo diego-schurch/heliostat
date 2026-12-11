@@ -1,11 +1,10 @@
 defmodule Heliostat.ListenerPoolSupervisor do
   @moduledoc false
-  # Starts the server's listeners and restarts any that crash: num_acceptors
-  # Acceptors for a :connection transport, else a Receiver per socket
+  # Starts a Receiver per socket and restarts any that crash
 
   use Supervisor
 
-  alias Heliostat.{Acceptor, Receiver, ServerConfig}
+  alias Heliostat.{Receiver, ServerConfig}
 
   @spec start_link({pid(), ServerConfig.t()}) :: Supervisor.on_start()
   def start_link({server, %ServerConfig{} = config}) do
@@ -14,15 +13,9 @@ defmodule Heliostat.ListenerPoolSupervisor do
 
   @impl Supervisor
   def init({server, %ServerConfig{} = config}) do
-    module =
-      case config.transport_module.mode() do
-        :connection -> Acceptor
-        mode when mode in [:datagram, :multiplexed] -> Receiver
-      end
-
     children =
-      for id <- 1..ServerConfig.listeners_to_start(config) do
-        Supervisor.child_spec({module, {server, config, id}}, id: {module, id})
+      for id <- 1..ServerConfig.sockets_to_open(config) do
+        Supervisor.child_spec({Receiver, {server, config, id}}, id: {Receiver, id})
       end
 
     Supervisor.init(children, strategy: :one_for_one)

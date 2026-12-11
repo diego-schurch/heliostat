@@ -51,27 +51,45 @@ end
 
 defmodule Heliostat.TestCerts do
   @moduledoc false
-  # Server certificate options for DTLS tests, generated once per test run.
-  # RSA, because test certificates with EC keys fail DTLS 1.2 signature negotiation
+  # Certificates for DTLS tests, generated once per test run. The server's
+  # :cacerts trust the client chain's root; other_client_options/0 comes from
+  # an unrelated CA. RSA, because test certificates with EC keys fail DTLS 1.2
+  # signature negotiation with :ssl clients
 
-  def server_options do
+  def server_options, do: get().server
+
+  def client_options, do: get().client
+
+  def other_client_options, do: get().other_client
+
+  defp get do
     case :persistent_term.get(__MODULE__, nil) do
       nil ->
-        rsa = [key: {:rsa, 2048, 65_537}]
+        # One call's server trusts that same call's client root
+        %{server_config: server, client_config: client} = generate()
+        %{client_config: other_client} = generate()
+        certs = %{server: server, client: client, other_client: other_client}
 
-        %{server_config: options} =
-          :public_key.pkix_test_data(%{
-            server_chain: %{root: rsa, peer: rsa},
-            client_chain: %{root: rsa, peer: rsa}
-          })
+        :persistent_term.put(__MODULE__, certs)
+        certs
 
-        :persistent_term.put(__MODULE__, options)
-        options
-
-      options ->
-        options
+      certs ->
+        certs
     end
+  end
+
+  defp generate do
+    rsa = [key: {:rsa, 2048, 65_537}]
+
+    :public_key.pkix_test_data(%{
+      server_chain: %{root: rsa, peer: rsa},
+      client_chain: %{root: rsa, peer: rsa}
+    })
   end
 end
 
-ExUnit.start()
+# The DTLS client in tests is OTP's own
+{:ok, _} = Application.ensure_all_started(:ssl)
+
+# Tests tagged :ex_dtls need the optional dependency; :no_ex_dtls ones need it absent
+ExUnit.start(exclude: if(Code.ensure_loaded?(ExDTLS), do: [:no_ex_dtls], else: [:ex_dtls]))

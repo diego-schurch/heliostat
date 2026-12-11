@@ -10,8 +10,9 @@ defmodule Heliostat.ServerConfig do
           session_registry: atom() | nil,
           transport_module: Heliostat.transport_module(),
           transport_options: Heliostat.transport_options(),
+          transport_state: Heliostat.Transport.transport_state(),
           num_sockets: pos_integer(),
-          num_acceptors: pos_integer(),
+          max_new_sessions_per_ip: pos_integer() | :infinity,
           recv_timeout: pos_integer(),
           handshake_timeout: timeout(),
           genserver_options: GenServer.options(),
@@ -28,8 +29,10 @@ defmodule Heliostat.ServerConfig do
             session_registry: nil,
             transport_module: Heliostat.Transports.UDP,
             transport_options: [],
+            # Set by new/1 from the transport's init/1, not by users
+            transport_state: nil,
             num_sockets: nil,
-            num_acceptors: 10,
+            max_new_sessions_per_ip: :infinity,
             recv_timeout: 1_000,
             handshake_timeout: 15_000,
             genserver_options: [],
@@ -43,31 +46,24 @@ defmodule Heliostat.ServerConfig do
     struct!(__MODULE__, opts)
   end
 
-  @doc """
-  Sockets to open: one for a Unix path or a `:connection` transport, else
-  `num_sockets`.
-  """
-  @spec sockets_to_open(t()) :: pos_integer()
-  def sockets_to_open(%__MODULE__{} = config) do
-    # DTLS can't use reuseport like UDP: :ssl routes all DTLS clients through one
-    # process per IP and port, so a second listen returns {:error, :already_listening}
-    if Heliostat.Transport.unix_path(config.transport_options) ||
-         config.transport_module.mode() == :connection do
-      1
-    else
-      config.num_sockets
+  @doc "Runs the transport's `init/1` and keeps its state in the config."
+  @spec init_transport(t()) :: {:ok, t()} | {:error, term()}
+  def init_transport(%__MODULE__{} = config) do
+    # Once per server: a restart reuses it, so DTLS keeps its certificate and cookie secret
+    case Heliostat.Transport.init_state(config.transport_module, config.transport_options) do
+      {:ok, state} -> {:ok, %{config | transport_state: state}}
+      {:error, reason} -> {:error, reason}
     end
   end
 
-  @doc """
-  Listener processes to start: `num_acceptors` for a `:connection` transport, else a
-  receiver per socket.
-  """
-  @spec listeners_to_start(t()) :: pos_integer()
-  def listeners_to_start(%__MODULE__{} = config) do
-    case config.transport_module.mode() do
-      :connection -> config.num_acceptors
-      mode when mode in [:datagram, :multiplexed] -> sockets_to_open(config)
+  @doc "Sockets to open, and receivers to start: one for a Unix path, else `num_sockets`."
+  @spec sockets_to_open(t()) :: pos_integer()
+  def sockets_to_open(%__MODULE__{} = config) do
+    # A Unix socket's path can be bound only once
+    if Heliostat.Transport.unix_path(config.transport_options) do
+      1
+    else
+      config.num_sockets
     end
   end
 end

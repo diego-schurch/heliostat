@@ -78,7 +78,7 @@ defmodule Heliostat.Transports.UDP do
   @impl Transport
   @spec setopts(Transport.socket(), Transport.socket_set_options()) :: Transport.on_setopts()
   def setopts(socket, options) do
-    # Changing a required option would break what open/2 guarantees
+    # Changing a required option would break what open_socket/2 guarantees
     if Transport.overrides_required?(options, require_options()) do
       {:error, :einval}
     else
@@ -91,49 +91,11 @@ defmodule Heliostat.Transports.UDP do
   defdelegate getstat(socket), to: :inet
 
   @impl Transport
-  @spec controlling_process(Transport.socket(), pid()) :: Transport.on_controlling_process()
-  defdelegate controlling_process(socket, pid), to: :gen_udp
-
-  @impl Transport
   @spec secure?() :: false
   def secure?, do: false
 
-  @impl Transport
-  @spec mode() :: :datagram
-  def mode, do: :datagram
-
   # Each client address is a session, started by its first packet
   @impl Transport
-  @spec route(binary(), Transport.socket_info()) :: {:session, Transport.socket_info()}
-  def route(_data, peer), do: {:session, peer}
-
-  # UDP has no connections, so these pass the socket through unchanged
-  @impl Transport
-  @spec accept(Transport.socket()) :: {:ok, Transport.socket()}
-  def accept(socket), do: {:ok, socket}
-
-  @impl Transport
-  @spec handshake(Transport.socket()) :: {:ok, Transport.socket()}
-  def handshake(socket), do: {:ok, socket}
-
-  @impl Transport
-  @spec handshake(Transport.socket(), timeout()) :: {:ok, Transport.socket()}
-  def handshake(socket, _timeout), do: {:ok, socket}
-
-  @impl Transport
-  @spec shutdown(Transport.socket(), Transport.shutdown_how()) :: :ok
-  def shutdown(_socket, _how), do: :ok
-
-  # Returns {:error, :enotconn} unless the socket was connected to a peer
-  @impl Transport
-  @spec peername(Transport.socket()) :: Transport.on_peername()
-  defdelegate peername(socket), to: :inet
-
-  @impl Transport
-  @spec peercert(Transport.socket()) :: {:error, :not_secure}
-  def peercert(_socket), do: {:error, :not_secure}
-
-  @impl Transport
-  @spec connection_information(Transport.socket()) :: {:error, :not_secure}
-  def connection_information(_socket), do: {:error, :not_secure}
+  @spec route(binary(), Transport.socket_info(), nil) :: {:session, Transport.socket_info()}
+  def route(_data, peer, _state), do: {:session, peer}
 end

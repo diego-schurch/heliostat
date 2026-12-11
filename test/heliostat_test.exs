@@ -60,33 +60,6 @@ defmodule HeliostatTest do
     end
   end
 
-  test "suspend stops DTLS acceptors and keeps existing connections" do
-    server =
-      start_supervised!(
-        {Heliostat,
-         port: 0,
-         transport_module: Heliostat.Transports.DTLS,
-         transport_options: Heliostat.TestCerts.server_options(),
-         handler_module: Heliostat.TestHandler,
-         handler_options: [test_pid: self()],
-         num_acceptors: 2}
-      )
-
-    {:ok, {_ip, port}} = Heliostat.local_info(server)
-    {:ok, alice} = dtls_connect(port, 5_000)
-    assert dtls_request(alice, "a") == "1:a"
-
-    assert Heliostat.suspend(server) == :ok
-    assert Heliostat.Server.listener_pool(server) == nil
-    assert dtls_request(alice, "b") == "2:b"
-    assert dtls_connect(port, 500) == {:error, :timeout}
-
-    assert Heliostat.resume(server) == :ok
-    assert Heliostat.status(server) == {:ok, :running}
-    assert {:ok, bob} = dtls_connect(port, 5_000)
-    assert dtls_request(bob, "a") == "1:a"
-  end
-
   test "stop shuts down sessions" do
     {:ok, server} =
       Heliostat.start_link(
@@ -117,23 +90,5 @@ defmodule HeliostatTest do
       {:ok, {_ip, _port, reply}} -> {:ok, reply}
       {:error, reason} -> {:error, reason}
     end
-  end
-
-  defp dtls_connect(port, timeout) do
-    :ssl.connect(
-      {127, 0, 0, 1},
-      port,
-      [protocol: :dtls, mode: :binary, active: false, verify: :verify_none],
-      timeout
-    )
-  end
-
-  # Active mode: a passive :ssl.recv with a timeout leaves a timer that later
-  # crashes the DTLS client (OTP bug)
-  defp dtls_request(client, data) do
-    :ok = :ssl.send(client, data)
-    :ok = :ssl.setopts(client, active: :once)
-    assert_receive {:ssl, ^client, reply}
-    reply
   end
 end
