@@ -28,19 +28,12 @@ defmodule Heliostat.MixProject do
   # Run "mix help compile.app" to learn about applications.
   def application do
     [
-      extra_applications: [:logger, :crypto, :public_key] ++ test_applications(Mix.env())
+      extra_applications: [:logger]
     ]
   end
 
-  # Tests use OTP's :ssl as a DTLS client
-  defp test_applications(:test), do: [:ssl]
-  defp test_applications(_env), do: []
-
   # Run "mix help deps" to learn about dependencies.
   defp deps do
-    [
-      # For Heliostat.Transports.DTLS; needs OpenSSL to build
-      {:ex_dtls, "~> 0.18", optional: true}
-    ]
+    []
   end
 end

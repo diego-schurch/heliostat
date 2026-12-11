@@ -2,7 +2,7 @@ defmodule Heliostat.Transport do
   @moduledoc """
   The behaviour a transport implements, plus helpers shared by transports.
 
-  Heliostat ships `Heliostat.Transports.UDP` and `Heliostat.Transports.DTLS`.
+  Heliostat ships `Heliostat.Transports.UDP`.
   Every transport works the same way: the server's sockets receive every
   client's packets, receivers ask `c:route/3` which session each packet
   belongs to, and the session handles it.

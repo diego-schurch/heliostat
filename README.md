@@ -1,11 +1,10 @@
 # Heliostat
 
-Heliostat is a datagram server for Elixir with pluggable transports, inspired
+Heliostat is a pure Elixir datagram server with pluggable transports, inspired
 heavily by [Thousand Island](https://github.com/mtrudel/thousand_island). Where
-Thousand Island serves TCP and TLS connections, Heliostat serves UDP and DTLS
-clients, and is aimed at services where each client holds a long-lived,
-low-latency session. The core is pure Elixir; DTLS uses the optional `ex_dtls`
-package.
+Thousand Island serves TCP and TLS connections, Heliostat serves UDP clients,
+and is aimed at services where each client holds a long-lived, low-latency
+session.
 
 ## Usage
 
@@ -48,36 +47,14 @@ All options are listed in the `Heliostat` module docs.
 
 ### Transports
 
-Transports implement `Heliostat.Transport`. Two are built in:
-`Heliostat.Transports.UDP` (default, also Unix sockets) and
-`Heliostat.Transports.DTLS` (DTLS 1.2, using
-[ExDTLS](https://hex.pm/packages/ex_dtls)).
+Transports implement `Heliostat.Transport`. `Heliostat.Transports.UDP` is built
+in (also Unix sockets).
 
 Every transport works the same way: the server's sockets receive all packets,
 the transport's `route/3` names the session each packet belongs to, and the
-session handles it. A transport that runs a protocol in each session, like
+session handles it. A transport that runs a protocol in each session, such as
 DTLS, also implements the session callbacks: the handshake, decryption and
 retransmit timers happen inside the session, and handlers see plain data.
-
-DTLS needs the optional dependency, which needs OpenSSL to build (on macOS,
-`export PKG_CONFIG_PATH=$(brew --prefix openssl@3)/lib/pkgconfig`):
-
-```elixir
-{:ex_dtls, "~> 0.18"}
-```
-
-```elixir
-{Heliostat,
- port: 1234,
- handler_module: Echo,
- transport_module: Heliostat.Transports.DTLS,
- transport_options: [certfile: "cert.pem", keyfile: "key.pem"],
- max_new_sessions_per_ip: 20}
-```
-
-ExDTLS has no DTLS cookie exchange, so set `:max_new_sessions_per_ip` to limit
-what a spoofed address can start. See `Heliostat.Transports.DTLS` for client
-certificates and limits.
 
 ### Suspend and resume
 
@@ -112,7 +89,7 @@ graph TD;
 - `SocketPool` owns the sockets: several on one port, load-balanced by Linux
 - `SessionRegistry` maps route keys to sessions and stores the suspend status
 - `DynamicSupervisor` runs one `Handler` per session, which also runs the
-  transport's session protocol (DTLS) when it has one
+  transport's session protocol when it has one
 - `Receiver`s, one per socket, read packets and deliver each to its session,
   starting new ones
 
@@ -123,8 +100,6 @@ Each server has its own SessionRegistry, so one node can run many servers.
 ```sh
 mix test
 ```
-
-The DTLS tests run only when `ex_dtls` is installed, so install OpenSSL first.
 
 Open an issue before large changes.
 

@@ -24,13 +24,15 @@ defmodule Heliostat do
   * `:handler_options` - initial handler state. Defaults to `[]`
   * `:port` - defaults to `4000`; `0` lets the OS pick one
   * `:session_timeout` - idle ms before a session ends. Defaults to `60_000`
-  * `:transport_module` - `Heliostat.Transports.UDP` (default) or `Heliostat.Transports.DTLS`
+  * `:transport_module` - `Heliostat.Transports.UDP` (default), or any module
+    implementing `Heliostat.Transport`
   * `:transport_options` - passed to the transport's `init/1` and `open_socket/2`
   * `:num_sockets` - sockets sharing the port, each with its own receiver. Defaults
     to the number of schedulers
   * `:max_new_sessions_per_ip` - sessions an IP address may start per second, on
     each socket; packets over it are dropped. Defaults to `:infinity`. Worth
-    setting for DTLS, where a spoofed address can start handshakes
+    setting when sessions start with a handshake, since a spoofed address can
+    start them
   * `:recv_timeout` - ms each `recv` waits before retrying. Defaults to `1_000`
   * `:handshake_timeout` - ms allowed for a session protocol's handshake, such as
     DTLS. Defaults to `15_000`
@@ -69,12 +71,11 @@ defmodule Heliostat do
           sessions: non_neg_integer()
         }
 
-  @typedoc "A built-in transport."
-  @type transport_module :: Heliostat.Transports.UDP | Heliostat.Transports.DTLS
+  @typedoc "A module implementing `Heliostat.Transport`."
+  @type transport_module :: module()
 
-  @typedoc "Options for a built-in transport."
-  @type transport_options() ::
-          Heliostat.Transports.UDP.options() | Heliostat.Transports.DTLS.options()
+  @typedoc "Options for the transport's `init/1` and `open_socket/2`."
+  @type transport_options() :: Heliostat.Transport.socket_options()
 
   # Starting and stopping
 
@@ -97,7 +98,7 @@ defmodule Heliostat do
 
   @doc """
   Starts a server linked to the current process. Returns `{:error, reason}`
-  when the transport can't start, such as DTLS with an unreadable certificate.
+  when the transport's `init/1` fails, such as on a missing certificate.
   """
   @spec start_link(options()) :: Supervisor.on_start()
   def start_link(opts) do

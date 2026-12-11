@@ -4,8 +4,8 @@ defmodule Heliostat.Handler do
   `ThousandIsland.Handler`.
 
   Each client gets a **session**: one process running your handler, keyed by
-  what the transport's `c:Heliostat.Transport.route/3` returns (for UDP and
-  DTLS, the client's address).
+  what the transport's `c:Heliostat.Transport.route/3` returns (for UDP, the
+  client's address).
 
   1. `c:handle_session/2` runs when the session starts, with
      `:handler_options` as state. With a session protocol such as DTLS this is
@@ -14,7 +14,7 @@ defmodule Heliostat.Handler do
      the transport encrypts.
   3. The session ends with one of:
      * `c:handle_close/2` - a callback returned `{:close, state}`, or the
-       client closed the session (DTLS)
+       client closed the session (with a session protocol)
      * `c:handle_timeout/2` - no packet for `:session_timeout` ms
      * `c:handle_error/3` - a callback returned `{:error, reason, state}`, the
        process crashed, the handshake failed (`{:handshake, reason}`) or the

@@ -49,7 +49,7 @@ defmodule Heliostat.ServerConfig do
   @doc "Runs the transport's `init/1` and keeps its state in the config."
   @spec init_transport(t()) :: {:ok, t()} | {:error, term()}
   def init_transport(%__MODULE__{} = config) do
-    # Once per server: a restart reuses it, so DTLS keeps its certificate and cookie secret
+    # Once per server: a restart reuses it, so a transport's certificates and secrets survive
     case Heliostat.Transport.init_state(config.transport_module, config.transport_options) do
       {:ok, state} -> {:ok, %{config | transport_state: state}}
       {:error, reason} -> {:error, reason}
