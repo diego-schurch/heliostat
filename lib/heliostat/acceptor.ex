@@ -43,7 +43,7 @@ defmodule Heliostat.Acceptor do
 
     with {:ok, peer} <- transport.peername(socket),
          session = Heliostat.Session.new(socket, transport, peer, config.session_timeout),
-         # No registry: the session owns its socket, so no routing is needed
+         # No session registry: the session owns its socket, so no routing is needed
          args = {config.handler_options, config.genserver_options, session, nil},
          {:ok, pid} <-
            DynamicSupervisor.start_child(handler_supervisor, {config.handler_module, args}) do
@@ -52,12 +52,12 @@ defmodule Heliostat.Acceptor do
           send(pid, {:heliostat_ready, config.handshake_timeout})
 
         {:error, _reason} ->
-          transport.close(socket)
+          transport.close_socket(socket)
           DynamicSupervisor.terminate_child(handler_supervisor, pid)
       end
     else
       # The client left before its session started
-      _error -> transport.close(socket)
+      _error -> transport.close_socket(socket)
     end
   end
 end

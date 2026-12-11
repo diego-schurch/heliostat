@@ -21,7 +21,7 @@ defmodule Heliostat.ListenerPoolSupervisor do
       end
 
     children =
-      for id <- 1..ServerConfig.num_listener_processes(config) do
+      for id <- 1..ServerConfig.listeners_to_start(config) do
         Supervisor.child_spec({module, {server, config, id}}, id: {module, id})
       end
 

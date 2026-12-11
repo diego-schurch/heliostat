@@ -98,8 +98,8 @@ defmodule Heliostat.Handler do
         # sessions aren't registered, since they own their socket
         options =
           case registration do
-            {registry, key} ->
-              Keyword.put(genserver_options, :name, {:via, Registry, {registry, key}})
+            {session_registry, key} ->
+              Keyword.put(genserver_options, :name, {:via, Registry, {session_registry, key}})
 
             nil ->
               genserver_options
@@ -281,7 +281,7 @@ defmodule Heliostat.Handler do
   @spec close_session(Heliostat.Session.t()) :: :ok
   def close_session(session) do
     if Heliostat.Session.owns_socket?(session) do
-      _ = session.transport_module.close(session.socket)
+      _ = session.transport_module.close_socket(session.socket)
     end
 
     :ok

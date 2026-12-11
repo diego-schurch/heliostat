@@ -22,7 +22,7 @@ defmodule Heliostat.HandlerTest do
   end
 
   defp client do
-    {:ok, client} = UDP.open(0, [])
+    {:ok, client} = UDP.open_socket(0, [])
     client
   end
 

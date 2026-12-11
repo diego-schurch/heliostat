@@ -1,6 +1,6 @@
 defmodule Heliostat do
   @moduledoc """
-  A UDP and DTLS server.
+  A datagram server.
 
   Each client gets a session process running your `Heliostat.Handler`:
 
@@ -25,7 +25,7 @@ defmodule Heliostat do
   * `:port` - defaults to `4000`; `0` lets the OS pick one
   * `:session_timeout` - idle ms before a session ends. Defaults to `60_000`
   * `:transport_module` - `Heliostat.Transports.UDP` (default) or `Heliostat.Transports.DTLS`
-  * `:transport_options` - passed to the transport's `open/2`
+  * `:transport_options` - passed to the transport's `open_socket/2`
   * `:num_sockets` - sockets sharing the port, in the `:datagram` and `:multiplexed`
     modes. Defaults to the number of schedulers
   * `:num_acceptors` - processes accepting clients, in the `:connection` mode. Defaults to `10`

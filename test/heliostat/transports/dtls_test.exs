@@ -10,7 +10,7 @@ defmodule Heliostat.Transports.DTLSTest do
   # Opens a listen socket and connects one client, returning the server's
   # handshaken socket for that client and the client's socket
   defp connect(server_options) do
-    {:ok, listen} = DTLS.open(0, server_options)
+    {:ok, listen} = DTLS.open_socket(0, server_options)
     {:ok, {_, port}} = DTLS.sockname(listen)
     test = self()
 
@@ -73,7 +73,7 @@ defmodule Heliostat.Transports.DTLSTest do
   end
 
   test "forces binary mode and rejects changing it", %{server_options: opts} do
-    {:ok, listen} = DTLS.open(0, [mode: :list] ++ opts)
+    {:ok, listen} = DTLS.open_socket(0, [mode: :list] ++ opts)
 
     assert {:ok, [mode: :binary]} = DTLS.getopts(listen, [:mode])
     assert {:error, :einval} = DTLS.setopts(listen, mode: :list)
@@ -81,10 +81,10 @@ defmodule Heliostat.Transports.DTLSTest do
   end
 
   test "only one listen socket can be open per port", %{server_options: opts} do
-    {:ok, listen} = DTLS.open(0, opts)
+    {:ok, listen} = DTLS.open_socket(0, opts)
     {:ok, {_, port}} = DTLS.sockname(listen)
 
-    assert {:error, :already_listening} = DTLS.open(port, opts)
+    assert {:error, :already_listening} = DTLS.open_socket(port, opts)
   end
 
   test "transfers a client socket to another process", %{server_options: opts} do
@@ -105,10 +105,10 @@ defmodule Heliostat.Transports.DTLSTest do
     assert_receive {:received, {:ok, "hello"}}
   end
 
-  test "close closes the socket", %{server_options: opts} do
-    {:ok, listen} = DTLS.open(0, opts)
+  test "close_socket closes the socket", %{server_options: opts} do
+    {:ok, listen} = DTLS.open_socket(0, opts)
 
-    assert :ok = DTLS.close(listen)
+    assert :ok = DTLS.close_socket(listen)
     assert {:error, _} = DTLS.sockname(listen)
   end
 end

@@ -18,14 +18,14 @@ defmodule Heliostat.SessionGate do
 
   @spec suspend(Heliostat.server()) :: :ok | :error
   def suspend(server) do
-    case Server.registry(server) do
+    case Server.session_registry(server) do
       nil ->
         :error
 
-      registry ->
-        put_status(registry, :suspended)
+      session_registry ->
+        put_status(session_registry, :suspended)
 
-        if mode(registry) == :connection do
+        if mode(session_registry) == :connection do
           _ = Supervisor.terminate_child(server, ListenerPoolSupervisor)
         end
 
@@ -35,9 +35,9 @@ defmodule Heliostat.SessionGate do
 
   @spec resume(Heliostat.server()) :: :ok | :error
   def resume(server) do
-    with registry when registry != nil <- Server.registry(server),
-         :ok <- restart_listeners(server, mode(registry)) do
-      put_status(registry, :running)
+    with session_registry when session_registry != nil <- Server.session_registry(server),
+         :ok <- restart_listeners(server, mode(session_registry)) do
+      put_status(session_registry, :running)
     else
       _error -> :error
     end
@@ -45,15 +45,15 @@ defmodule Heliostat.SessionGate do
 
   @spec status(Heliostat.server()) :: {:ok, Heliostat.status()} | :error
   def status(server) do
-    case Server.registry(server) do
+    case Server.session_registry(server) do
       nil -> :error
-      registry -> {:ok, get(registry, :status)}
+      session_registry -> {:ok, get(session_registry, :status)}
     end
   end
 
   @doc "Returns whether new sessions can start, for the receivers."
   @spec open?(atom()) :: boolean()
-  def open?(registry), do: get(registry, :status) == :running
+  def open?(session_registry), do: get(session_registry, :status) == :running
 
   # The acceptors were stopped by suspend/1
   defp restart_listeners(server, :connection) do
@@ -66,12 +66,13 @@ defmodule Heliostat.SessionGate do
 
   defp restart_listeners(_server, _mode), do: :ok
 
-  defp mode(registry), do: get(registry, :mode)
+  defp mode(session_registry), do: get(session_registry, :mode)
 
-  defp put_status(registry, status), do: Registry.put_meta(registry, :status, status)
+  defp put_status(session_registry, status),
+    do: Registry.put_meta(session_registry, :status, status)
 
-  defp get(registry, key) do
-    {:ok, value} = Registry.meta(registry, key)
+  defp get(session_registry, key) do
+    {:ok, value} = Registry.meta(session_registry, key)
     value
   end
 end

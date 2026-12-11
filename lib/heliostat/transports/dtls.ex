@@ -34,14 +34,14 @@ defmodule Heliostat.Transports.DTLS do
   end
 
   @impl Transport
-  @spec open(:inet.port_number(), options()) :: Transport.on_socket_open()
-  def open(port, user_options) do
+  @spec open_socket(:inet.port_number(), options()) :: Transport.on_socket_open()
+  def open_socket(port, user_options) do
     :ssl.listen(port, Transport.resolve_options(__MODULE__, user_options))
   end
 
   @impl Transport
-  @spec close(Transport.socket()) :: Transport.on_socket_close()
-  defdelegate close(socket), to: :ssl
+  @spec close_socket(Transport.socket()) :: Transport.on_socket_close()
+  defdelegate close_socket(socket), to: :ssl, as: :close
 
   # A DTLS socket belongs to one client, so the destination isn't needed
   @impl Transport

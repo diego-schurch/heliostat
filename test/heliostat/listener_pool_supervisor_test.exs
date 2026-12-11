@@ -36,7 +36,7 @@ defmodule Heliostat.ListenerPoolSupervisorTest do
   test "receivers read the packets sent to the server" do
     server = start_server(num_sockets: 1)
     {_ip, port} = server |> Server.socket_pool() |> SocketPool.local_info()
-    {:ok, client} = UDP.open(0, [])
+    {:ok, client} = UDP.open_socket(0, [])
 
     :ok = UDP.send(client, {{127, 0, 0, 1}, port}, "hello")
 
@@ -56,7 +56,7 @@ defmodule Heliostat.ListenerPoolSupervisorTest do
 
     # The socket pool wasn't restarted, so the socket is the same one
     assert Server.socket_pool(server) == pool
-    {:ok, client} = UDP.open(0, [])
+    {:ok, client} = UDP.open_socket(0, [])
 
     # Wait for the killed receiver's pending recv to time out
     Process.sleep(200)

@@ -38,7 +38,7 @@ defmodule Heliostat.SocketPoolTest do
     socket = SocketPool.socket_for(pool, 1)
 
     receiver = Task.async(fn -> UDP.recv(socket, 0, 1000) end)
-    {:ok, client} = UDP.open(0, [])
+    {:ok, client} = UDP.open_socket(0, [])
     :ok = UDP.send(client, {{127, 0, 0, 1}, port}, "hello")
 
     assert {:ok, {_, _, "hello"}} = Task.await(receiver)

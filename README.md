@@ -88,7 +88,7 @@ runs `handle_shutdown/2`. `Heliostat.stop/2` waits up to 15 seconds by default.
 ```mermaid
 graph TD;
   Server(Server: supervisor, rest_for_one)-->SocketPool(SocketPool: gen_server);
-  Server-->Registry;
+  Server-->SessionRegistry(SessionRegistry: registry);
   Server-->HandlerSupervisor(DynamicSupervisor);
   Server-->ListenerPoolSupervisor(ListenerPoolSupervisor: supervisor);
   ListenerPoolSupervisor--"1...n (:datagram, :multiplexed)"-->Receiver(Receiver: task);
@@ -98,12 +98,12 @@ graph TD;
 
 - `SocketPool` owns the sockets. Shared-socket modes open several on one port,
   load-balanced by Linux
-- `Registry` maps route keys to sessions and stores the suspend status
+- `SessionRegistry` maps route keys to sessions and stores the suspend status
 - `DynamicSupervisor` runs one `Handler` per session
 - `Receiver`s read packets and deliver each to its session, starting new ones;
   `Acceptor`s accept clients and hand each socket to a new handler
 
-Each server has its own Registry, so one node can run many servers.
+Each server has its own SessionRegistry, so one node can run many servers.
 
 ## Development
 

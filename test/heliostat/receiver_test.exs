@@ -30,9 +30,9 @@ defmodule Heliostat.RoutedUDP do
   @impl true
   defdelegate require_options(), to: UDP
   @impl true
-  defdelegate open(port, options), to: UDP
+  defdelegate open_socket(port, options), to: UDP
   @impl true
-  defdelegate close(socket), to: UDP
+  defdelegate close_socket(socket), to: UDP
   @impl true
   defdelegate send(socket, peer, data), to: UDP
   @impl true
@@ -90,7 +90,7 @@ defmodule Heliostat.ReceiverTest do
   end
 
   defp client do
-    {:ok, client} = UDP.open(0, [])
+    {:ok, client} = UDP.open_socket(0, [])
     client
   end
 

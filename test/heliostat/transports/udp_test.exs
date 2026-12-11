@@ -4,8 +4,8 @@ defmodule Heliostat.Transports.UDPTest do
   alias Heliostat.Transports.UDP
 
   test "sends and receives a datagram over IP" do
-    {:ok, server} = UDP.open(0, [])
-    {:ok, client} = UDP.open(0, [])
+    {:ok, server} = UDP.open_socket(0, [])
+    {:ok, client} = UDP.open_socket(0, [])
     {:ok, {_, server_port}} = UDP.sockname(server)
 
     :ok = UDP.send(client, {{127, 0, 0, 1}, server_port}, "hello")
@@ -14,14 +14,14 @@ defmodule Heliostat.Transports.UDPTest do
   end
 
   test "a pool of sockets can share one port" do
-    {:ok, first} = UDP.open(0, [])
+    {:ok, first} = UDP.open_socket(0, [])
     {:ok, {_, port}} = UDP.sockname(first)
 
-    assert {:ok, _second} = UDP.open(port, [])
+    assert {:ok, _second} = UDP.open_socket(port, [])
   end
 
   test "is not secure" do
-    {:ok, socket} = UDP.open(0, [])
+    {:ok, socket} = UDP.open_socket(0, [])
 
     refute UDP.secure?()
     assert {:error, :not_secure} = UDP.peercert(socket)
@@ -36,7 +36,7 @@ defmodule Heliostat.Transports.UDPTest do
   end
 
   test "connection callbacks pass the socket through" do
-    {:ok, socket} = UDP.open(0, [])
+    {:ok, socket} = UDP.open_socket(0, [])
 
     assert {:ok, ^socket} = UDP.accept(socket)
     assert {:ok, ^socket} = UDP.handshake(socket)
@@ -46,7 +46,7 @@ defmodule Heliostat.Transports.UDPTest do
   end
 
   test "required options override user options" do
-    {:ok, socket} = UDP.open(0, mode: :list)
+    {:ok, socket} = UDP.open_socket(0, mode: :list)
 
     assert {:ok, [mode: :binary]} = UDP.getopts(socket, [:mode])
   end
@@ -58,8 +58,8 @@ defmodule Heliostat.Transports.UDPTest do
     client_path = Path.join(System.tmp_dir!(), "heliostat_client_#{id}.sock")
     on_exit(fn -> Enum.each([server_path, client_path], &File.rm/1) end)
 
-    {:ok, server} = UDP.open(0, ifaddr: {:local, server_path})
-    {:ok, client} = UDP.open(0, ifaddr: {:local, client_path})
+    {:ok, server} = UDP.open_socket(0, ifaddr: {:local, server_path})
+    {:ok, client} = UDP.open_socket(0, ifaddr: {:local, client_path})
 
     assert {:ok, {{:local, _}, 0}} = UDP.sockname(server)
 
@@ -69,10 +69,10 @@ defmodule Heliostat.Transports.UDPTest do
   end
 
   test "receives large datagrams whole" do
-    {:ok, server} = UDP.open(0, [])
+    {:ok, server} = UDP.open_socket(0, [])
     {:ok, {_, port}} = UDP.sockname(server)
     # macOS limits outgoing datagrams to 9216 bytes unless sndbuf is raised
-    {:ok, client} = UDP.open(0, sndbuf: 65_535)
+    {:ok, client} = UDP.open_socket(0, sndbuf: 65_535)
     data = :binary.copy("a", 20_000)
 
     :ok = UDP.send(client, {{127, 0, 0, 1}, port}, data)
@@ -80,40 +80,40 @@ defmodule Heliostat.Transports.UDPTest do
     assert {:ok, {_, _, ^data}} = UDP.recv(server, 0, 1000)
   end
 
-  test "close removes the Unix socket file and the path can be reused" do
+  test "close_socket removes the Unix socket file and the path can be reused" do
     path = Path.join(System.tmp_dir!(), "heliostat_#{System.unique_integer([:positive])}.sock")
     on_exit(fn -> File.rm(path) end)
 
-    {:ok, socket} = UDP.open(0, ifaddr: {:local, path})
-    :ok = UDP.close(socket)
+    {:ok, socket} = UDP.open_socket(0, ifaddr: {:local, path})
+    :ok = UDP.close_socket(socket)
 
     refute File.exists?(path)
-    assert {:ok, _} = UDP.open(0, ifaddr: {:local, path})
+    assert {:ok, _} = UDP.open_socket(0, ifaddr: {:local, path})
   end
 
-  test "open replaces a stale Unix socket file" do
+  test "open_socket replaces a stale Unix socket file" do
     path = Path.join(System.tmp_dir!(), "heliostat_#{System.unique_integer([:positive])}.sock")
     on_exit(fn -> File.rm(path) end)
 
-    # Simulate a crash: the socket's owner dies without calling close
-    task = Task.async(fn -> UDP.open(0, ifaddr: {:local, path}) end)
+    # Simulate a crash: the socket's owner dies without calling close_socket
+    task = Task.async(fn -> UDP.open_socket(0, ifaddr: {:local, path}) end)
     {:ok, _} = Task.await(task)
     assert File.exists?(path)
 
-    assert {:ok, _} = UDP.open(0, ifaddr: {:local, path})
+    assert {:ok, _} = UDP.open_socket(0, ifaddr: {:local, path})
   end
 
-  test "open never removes a regular file" do
+  test "open_socket never removes a regular file" do
     path = Path.join(System.tmp_dir!(), "heliostat_#{System.unique_integer([:positive])}.txt")
     File.write!(path, "keep me")
     on_exit(fn -> File.rm(path) end)
 
-    assert {:error, _} = UDP.open(0, ifaddr: {:local, path})
+    assert {:error, _} = UDP.open_socket(0, ifaddr: {:local, path})
     assert File.read!(path) == "keep me"
   end
 
   test "setopts rejects changing a required option" do
-    {:ok, socket} = UDP.open(0, [])
+    {:ok, socket} = UDP.open_socket(0, [])
 
     assert {:error, :einval} = UDP.setopts(socket, mode: :list)
     assert {:error, :einval} = UDP.setopts(socket, [:list])

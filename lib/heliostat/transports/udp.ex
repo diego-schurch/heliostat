@@ -30,8 +30,8 @@ defmodule Heliostat.Transports.UDP do
   end
 
   @impl Transport
-  @spec open(:inet.port_number(), options()) :: Transport.on_socket_open()
-  def open(port, user_options) do
+  @spec open_socket(:inet.port_number(), options()) :: Transport.on_socket_open()
+  def open_socket(port, user_options) do
     # A socket file left by a previous run makes the bind fail with :eaddrinuse
     user_options |> Transport.unix_path() |> Transport.remove_socket_file()
 
@@ -39,8 +39,8 @@ defmodule Heliostat.Transports.UDP do
   end
 
   @impl Transport
-  @spec close(Transport.socket()) :: Transport.on_socket_close()
-  def close(socket) do
+  @spec close_socket(Transport.socket()) :: Transport.on_socket_close()
+  def close_socket(socket) do
     # Read the path before closing, since a closed socket has no name
     path =
       case :inet.sockname(socket) do

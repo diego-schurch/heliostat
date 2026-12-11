@@ -31,8 +31,10 @@ defmodule Heliostat.SocketPool do
 
     case open_sockets(config) do
       {:ok, sockets, local_info} ->
-        {:ok,
-         %{transport_module: config.transport_module, sockets: sockets, local_info: local_info}}
+        {
+          :ok,
+          %{transport_module: config.transport_module, sockets: sockets, local_info: local_info}
+        }
 
       {:error, reason} ->
         {:stop, reason}
@@ -50,31 +52,34 @@ defmodule Heliostat.SocketPool do
 
   @impl GenServer
   def terminate(_reason, state) do
-    # The transport's close also removes Unix socket files
+    # The transport's close_socket also removes Unix socket files
     close_sockets(state.transport_module, state.sockets)
   end
 
   defp open_sockets(%ServerConfig{} = config) do
     transport = config.transport_module
 
-    with {:ok, first} <- transport.open(config.port, config.transport_options),
+    with {:ok, first} <- transport.open_socket(config.port, config.transport_options),
          {:ok, local_info} <- sockname(transport, first) do
-      port = bind_port(local_info, config)
+      port = resolve_port(local_info, config)
 
-      case open_more(config, port, 2, ServerConfig.num_sockets(config), [{1, first}]) do
+      case open_more_sockets(config, port, 2, ServerConfig.sockets_to_open(config), [{1, first}]) do
         {:ok, sockets} -> {:ok, sockets, local_info}
         {:error, reason, sockets} -> fail(transport, sockets, reason)
       end
     end
   end
 
-  defp open_more(_config, _port, next_id, total, sockets) when next_id > total,
+  defp open_more_sockets(_config, _port, next_id, total, sockets) when next_id > total,
     do: {:ok, Enum.reverse(sockets)}
 
-  defp open_more(config, port, next_id, total, sockets) do
-    case config.transport_module.open(port, config.transport_options) do
-      {:ok, socket} -> open_more(config, port, next_id + 1, total, [{next_id, socket} | sockets])
-      {:error, reason} -> {:error, reason, sockets}
+  defp open_more_sockets(config, port, next_id, total, sockets) do
+    case config.transport_module.open_socket(port, config.transport_options) do
+      {:ok, socket} ->
+        open_more_sockets(config, port, next_id + 1, total, [{next_id, socket} | sockets])
+
+      {:error, reason} ->
+        {:error, reason, sockets}
     end
   end
 
@@ -86,8 +91,11 @@ defmodule Heliostat.SocketPool do
   end
 
   # With port 0, the other sockets reuse the port the OS gave the first one
-  defp bind_port({{:local, _}, _}, config), do: config.port
-  defp bind_port({_ip, port}, _config), do: port
+
+  # Unix socket: there's no port, so keep the configured one
+  defp resolve_port({{:local, _}, _}, config), do: config.port
+  # IP socket: use the port the first socket got
+  defp resolve_port({_ip, port}, _config), do: port
 
   defp fail(transport, sockets, reason) do
     close_sockets(transport, sockets)
@@ -95,6 +103,6 @@ defmodule Heliostat.SocketPool do
   end
 
   defp close_sockets(transport, sockets) do
-    Enum.each(sockets, fn {_id, socket} -> transport.close(socket) end)
+    Enum.each(sockets, fn {_id, socket} -> transport.close_socket(socket) end)
   end
 end

@@ -22,7 +22,7 @@ defmodule Heliostat.Transport do
   @typedoc "A UDP, Unix or DTLS socket."
   @type socket() :: :inet.socket() | :ssl.sslsocket()
 
-  @typedoc "Options for `c:open/2`."
+  @typedoc "Options for `c:open_socket/2`."
   @type socket_options() ::
           [:inet.inet_backend() | :gen_udp.open_option()] | [:ssl.tls_server_option()]
 
@@ -63,10 +63,10 @@ defmodule Heliostat.Transport do
   @type route() ::
           {:session, session_key()} | {:existing, session_key()} | {:reply, iodata()} | :drop
 
-  @typedoc "Returned by `c:open/2`."
+  @typedoc "Returned by `c:open_socket/2`."
   @type on_socket_open() :: {:ok, socket()} | {:error, term()}
 
-  @typedoc "Returned by `c:close/1`."
+  @typedoc "Returned by `c:close_socket/1`."
   @type on_socket_close() :: :ok | {:error, any()}
 
   @typedoc "Returned by `c:sockname/1`."
@@ -117,10 +117,10 @@ defmodule Heliostat.Transport do
   @callback require_options() :: socket_options()
 
   @doc "Opens a socket on the port: a datagram socket, or a DTLS listen socket."
-  @callback open(:inet.port_number(), socket_options()) :: on_socket_open()
+  @callback open_socket(:inet.port_number(), socket_options()) :: on_socket_open()
 
   @doc "Closes the socket."
-  @callback close(socket()) :: on_socket_close()
+  @callback close_socket(socket()) :: on_socket_close()
 
   @doc "Sends data to the given peer. DTLS ignores the peer."
   @callback send(socket(), socket_info(), iodata()) :: on_send()
@@ -178,7 +178,7 @@ defmodule Heliostat.Transport do
   @callback connection_information(socket()) :: on_connection_information()
 
   @doc """
-  Builds the option list for `c:open/2`: `:inet_backend` first, then the
+  Builds the option list for `c:open_socket/2`: `:inet_backend` first, then the
   transport's defaults, the user's options and the required options. Later
   options win.
 

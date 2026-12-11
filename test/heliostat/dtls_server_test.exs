@@ -41,7 +41,7 @@ defmodule Heliostat.DTLSServerTest do
 
   test "opens one listen socket and starts num_acceptors receivers" do
     config = ServerConfig.new(transport_module: DTLS, num_sockets: 4, handler_module: Echo)
-    assert ServerConfig.num_sockets(config) == 1
+    assert ServerConfig.sockets_to_open(config) == 1
 
     {server, _port} = start_server(num_sockets: 4, num_acceptors: 3)
 

@@ -66,7 +66,7 @@ defmodule Heliostat.Receiver do
 
   # A packet for a session that has ended is dropped, as datagrams allow
   defp find_handler(config, key) do
-    case Registry.lookup(config.registry, key) do
+    case Registry.lookup(config.session_registry, key) do
       [{pid, _}] -> {:ok, pid}
       [] -> :error
     end
@@ -75,7 +75,7 @@ defmodule Heliostat.Receiver do
   defp find_or_start_handler(config, socket, handler_supervisor, peer, key) do
     with :error <- find_handler(config, key),
          # Suspended: drop packets that would start a session
-         true <- Heliostat.SessionGate.open?(config.registry) do
+         true <- Heliostat.SessionGate.open?(config.session_registry) do
       start_handler(config, socket, handler_supervisor, peer, key)
     else
       {:ok, pid} -> {:ok, pid}
@@ -85,7 +85,9 @@ defmodule Heliostat.Receiver do
 
   defp start_handler(config, socket, handler_supervisor, peer, key) do
     session = Heliostat.Session.new(socket, config.transport_module, peer, config.session_timeout)
-    args = {config.handler_options, config.genserver_options, session, {config.registry, key}}
+
+    args =
+      {config.handler_options, config.genserver_options, session, {config.session_registry, key}}
 
     case DynamicSupervisor.start_child(handler_supervisor, {config.handler_module, args}) do
       {:ok, pid} -> {:ok, pid}
