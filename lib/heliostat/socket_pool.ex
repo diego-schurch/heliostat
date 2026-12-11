@@ -15,10 +15,12 @@ defmodule Heliostat.SocketPool do
   @spec start_link(ServerConfig.t()) :: GenServer.on_start()
   def start_link(%ServerConfig{} = config), do: GenServer.start_link(__MODULE__, config)
 
+  # local_info(pool) #=> {{0, 0, 0, 0}, 1234}
   @doc "Returns the address and port the sockets are bound to."
   @spec local_info(GenServer.server()) :: Transport.socket_info()
   def local_info(server), do: GenServer.call(server, :local_info)
 
+  # With 4 sockets: receiver 1 -> socket 1, ..., receiver 5 -> socket 1
   @doc "Returns the socket for a receiver, spreading receivers evenly."
   @spec socket_for(GenServer.server(), pos_integer()) :: Transport.socket()
   def socket_for(server, receiver_id), do: GenServer.call(server, {:socket_for, receiver_id})
@@ -56,6 +58,8 @@ defmodule Heliostat.SocketPool do
     close_sockets(state.transport_module, state.sockets)
   end
 
+  # Opens the first socket, reads its port, then opens the rest on that port:
+  #   num_sockets: 3, port: 0 -> sockets 1..3, all on the port the OS chose
   defp open_sockets(%ServerConfig{} = config) do
     transport = config.transport_module
 
@@ -70,6 +74,8 @@ defmodule Heliostat.SocketPool do
     end
   end
 
+  # Opens sockets next_id..total, returning those opened so far on failure:
+  #   {:ok, [{1, s1}, {2, s2}]} | {:error, :eaddrinuse, [{1, s1}]}
   defp open_more_sockets(_config, _port, next_id, total, sockets) when next_id > total,
     do: {:ok, Enum.reverse(sockets)}
 
@@ -83,6 +89,7 @@ defmodule Heliostat.SocketPool do
     end
   end
 
+  # Reads the first socket's address, closing it if that fails
   defp sockname(transport, socket) do
     case transport.sockname(socket) do
       {:ok, local_info} -> {:ok, local_info}
@@ -90,13 +97,16 @@ defmodule Heliostat.SocketPool do
     end
   end
 
-  # With port 0, the other sockets reuse the port the OS gave the first one
+  # With port 0, the other sockets reuse the port the OS gave the first one:
+  #   {{0, 0, 0, 0}, 54321}          -> 54321
+  #   {{:local, "/tmp/app.sock"}, 0} -> the configured port
 
   # Unix socket: there's no port, so keep the configured one
   defp resolve_port({{:local, _}, _}, config), do: config.port
   # IP socket: use the port the first socket got
   defp resolve_port({_ip, port}, _config), do: port
 
+  # Closes what was opened, so a failed start leaks no sockets
   defp fail(transport, sockets, reason) do
     close_sockets(transport, sockets)
     {:error, reason}

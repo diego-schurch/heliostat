@@ -29,6 +29,8 @@ defmodule Heliostat.Transports.UDP do
     [mode: :binary]
   end
 
+  # Opens a socket on the port with the resolved options:
+  #   open_socket(1234, recbuf: 65_536) #=> {:ok, socket}
   @impl Transport
   @spec open_socket(:inet.port_number(), options()) :: Transport.on_socket_open()
   def open_socket(port, user_options) do
@@ -38,6 +40,7 @@ defmodule Heliostat.Transports.UDP do
     :gen_udp.open(port, Transport.resolve_options(__MODULE__, user_options))
   end
 
+  # Closes the socket, and removes its file for a Unix socket
   @impl Transport
   @spec close_socket(Transport.socket()) :: Transport.on_socket_close()
   def close_socket(socket) do
@@ -53,10 +56,14 @@ defmodule Heliostat.Transports.UDP do
     result
   end
 
+  # Sends one datagram to a peer:
+  #   send(socket, {{127, 0, 0, 1}, 50123}, "hi") #=> :ok
   @impl Transport
   @spec send(Transport.socket(), Transport.socket_info(), iodata()) :: Transport.on_send()
   def send(socket, {address, port}, data), do: :gen_udp.send(socket, address, port, data)
 
+  # Waits for one datagram:
+  #   recv(socket, 0, 1_000) #=> {:ok, {{127, 0, 0, 1}, 50123, "hi"}} | {:error, :timeout}
   @impl Transport
   @spec recv(Transport.socket(), non_neg_integer(), timeout()) :: Transport.on_recv()
   defdelegate recv(socket, length, timeout), to: :gen_udp
@@ -64,7 +71,9 @@ defmodule Heliostat.Transports.UDP do
   @impl Transport
   @spec sockname(Transport.socket()) :: Transport.on_sockname()
   def sockname(socket) do
-    # Unix sockets have no port, so add 0 to keep the {address, port} shape
+    # Unix sockets have no port, so add 0 to keep the {address, port} shape:
+    #   IP   -> {:ok, {{0, 0, 0, 0}, 1234}}
+    #   Unix -> {:ok, {{:local, "/tmp/app.sock"}, 0}}
     case :inet.sockname(socket) do
       {:ok, {:local, _} = address} -> {:ok, {address, 0}}
       other -> other
@@ -78,7 +87,9 @@ defmodule Heliostat.Transports.UDP do
   @impl Transport
   @spec setopts(Transport.socket(), Transport.socket_set_options()) :: Transport.on_setopts()
   def setopts(socket, options) do
-    # Changing a required option would break what open_socket/2 guarantees
+    # Changing a required option would break what open_socket/2 guarantees:
+    #   setopts(socket, recbuf: 65_536) #=> :ok
+    #   setopts(socket, mode: :list)    #=> {:error, :einval}
     if Transport.overrides_required?(options, require_options()) do
       {:error, :einval}
     else
@@ -94,7 +105,8 @@ defmodule Heliostat.Transports.UDP do
   @spec secure?() :: false
   def secure?, do: false
 
-  # Each client address is a session, started by its first packet
+  # Each client address is a session, started by its first packet:
+  #   route("hi", {{127, 0, 0, 1}, 50123}, nil) #=> {:session, {{127, 0, 0, 1}, 50123}}
   @impl Transport
   @spec route(binary(), Transport.socket_info(), nil) :: {:session, Transport.socket_info()}
   def route(_data, peer, _state), do: {:session, peer}

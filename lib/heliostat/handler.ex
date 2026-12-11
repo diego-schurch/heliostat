@@ -106,7 +106,9 @@ defmodule Heliostat.Handler do
       def start_link(
             {handler_options, genserver_options, session, {session_registry, key}, protocol_args}
           ) do
-        # Registering under the route key makes session start atomic
+        # Started by a receiver under the handler supervisor. Registering under the
+        # route key makes session start atomic: a second start for
+        # {{127, 0, 0, 1}, 50123} gets {:error, {:already_started, pid}}
         options = Keyword.put(genserver_options, :name, {:via, Registry, {session_registry, key}})
         GenServer.start_link(__MODULE__, {handler_options, session, protocol_args}, options)
       end
@@ -238,6 +240,11 @@ defmodule Heliostat.Handler do
   end
 
   @doc false
+  # Turns a callback's result into a GenServer result, re-arming the idle timer:
+  #   {:continue, state}       -> {:noreply, ...}, timer reset to read_timeout
+  #   {:continue, state, 50}   -> {:noreply, ...}, 50 ms for the next packet only
+  #   {:close, state}          -> {:stop, {:shutdown, :local_closed}, ...}
+  #   {:error, :boom, state}   -> {:stop, :boom, ...}
   @spec handle_continuation(handler_result(), Session.t()) :: genserver_result()
   def handle_continuation(result, session) do
     case result do
@@ -266,7 +273,8 @@ defmodule Heliostat.Handler do
   end
 
   @doc false
-  # Sends what the session protocol needs to close, such as a DTLS alert
+  # Sends what the session protocol needs to close, such as a DTLS alert.
+  # Plain UDP sessions have nothing to send
   @spec close_session(Session.t()) :: :ok
   def close_session(%Session{protocol: nil}), do: :ok
 
@@ -278,7 +286,9 @@ defmodule Heliostat.Handler do
   # Session protocols
 
   @doc false
-  # Starts the session's protocol and its handshake timeout
+  # Starts the session's protocol and its handshake timeout:
+  #   session_init ok    -> runs its actions, e.g. [{:send, hello}, {:timer, 1_000}]
+  #   session_init error -> {:stop, {:shutdown, {:handshake, reason}}, ...}
   @spec start_protocol(module(), {term(), timeout()}, Session.t(), term()) :: genserver_result()
   def start_protocol(module, {transport_state, handshake_timeout}, session, state) do
     case session.transport_module.session_init(session.peer, transport_state) do
@@ -292,6 +302,9 @@ defmodule Heliostat.Handler do
   end
 
   @doc false
+  # Passes a datagram to the protocol and runs the actions it returns:
+  #   handshake packet -> [{:send, reply}, :established]
+  #   app data         -> [{:data, "hi"}], which reaches handle_packet/3
   @spec protocol_recv(module(), binary(), Session.t(), term()) :: genserver_result()
   def protocol_recv(module, data, session, state) do
     case session.transport_module.session_recv(data, session.protocol) do
@@ -304,6 +317,7 @@ defmodule Heliostat.Handler do
   end
 
   @doc false
+  # Runs the protocol's timer, e.g. to retransmit a lost handshake packet.
   # A timer replaced or cancelled since it was armed carries an old token, and is ignored
   @spec protocol_timer(module(), reference(), Session.t(), term()) :: genserver_result()
   def protocol_timer(module, token, %Session{protocol_timer: {_timer, token}} = session, state) do
@@ -322,7 +336,8 @@ defmodule Heliostat.Handler do
 
   @doc false
   # Carries out a protocol's actions in order. A handler callback that returns
-  # {:continue, term} pauses them: its handle_continue runs first, then the rest
+  # {:continue, term} pauses them: its handle_continue runs first, then the rest:
+  #   [:established, {:data, "hi"}] -> handle_session/2, then handle_packet/3
   @spec run_actions(module(), [Heliostat.Transport.action()], Session.t(), term()) ::
           genserver_result()
   def run_actions(_module, [], session, state), do: {:noreply, {session, state}}
@@ -341,6 +356,7 @@ defmodule Heliostat.Handler do
   end
 
   @doc false
+  # Runs the paused handle_continue, then the remaining actions
   @spec resume_actions(module(), term(), [Heliostat.Transport.action()], Session.t(), term()) ::
           genserver_result()
   def resume_actions(module, continue, actions, session, state) do
@@ -359,6 +375,12 @@ defmodule Heliostat.Handler do
     end
   end
 
+  # One action from the protocol:
+  #   {:send, datagram} -> sent to the client
+  #   {:timer, 1_000}   -> session_timer/1 runs in 1 s ({:timer, :cancel} stops it)
+  #   :established      -> handshake done, handle_session/2 runs
+  #   {:data, "hi"}     -> handle_packet/3 runs
+  #   :closed           -> the client closed the session
   defp run_action(_module, {:send, datagram}, session, state) do
     # Best effort, like any datagram
     _ = session.transport_module.send(session.socket, session.peer, datagram)
@@ -395,9 +417,12 @@ defmodule Heliostat.Handler do
     {:stop, {:shutdown, :peer_closed}, {cancel_timer(session), state}}
   end
 
+  # Errors before the handshake ends are handshake errors:
+  #   {:shutdown, {:handshake, :bad_cookie}} | {:shutdown, {:protocol, :bad_record_mac}}
   defp protocol_error(%Session{established: false}, reason), do: {:shutdown, {:handshake, reason}}
   defp protocol_error(%Session{}, reason), do: {:shutdown, {:protocol, reason}}
 
+  # Replaces the protocol timer; a new token makes the old one's message ignored
   defp set_protocol_timer(session, ms) do
     case session.protocol_timer do
       {timer, _token} -> cancel(timer)
@@ -415,6 +440,7 @@ defmodule Heliostat.Handler do
     end
   end
 
+  # The handshake timer: timer(15_000) #=> reference, timer(:infinity) #=> nil
   defp timer(:infinity), do: nil
   defp timer(ms), do: Process.send_after(self(), :heliostat_handshake_timeout, ms)
 
@@ -424,7 +450,10 @@ defmodule Heliostat.Handler do
   # The idle timer
 
   @doc false
-  # The timer is lazy, so a packet may have moved the deadline since it was armed
+  # Runs when the idle timer fires. The timer is lazy, so a packet may have moved
+  # the deadline since it was armed:
+  #   deadline passed -> {:timeout, session}
+  #   deadline moved  -> {:continue, session}, timer re-armed for the time left
   @spec check_deadline(Session.t()) :: {:timeout, Session.t()} | {:continue, Session.t()}
   def check_deadline(%{read_deadline: nil} = session) do
     # The timeout has since been set to :infinity
@@ -443,7 +472,8 @@ defmodule Heliostat.Handler do
     end
   end
 
-  # Packets only move the deadline; the timer re-checks it when it fires
+  # Packets only move the deadline; the timer re-checks it when it fires.
+  # With a 60 s timeout and a packet every second, one timer is armed, not 60
   defp arm_timer(session, :infinity), do: cancel_timer(session)
 
   defp arm_timer(session, timeout) do
@@ -465,6 +495,7 @@ defmodule Heliostat.Handler do
     end
   end
 
+  # Stops the idle timer, e.g. when the session closes or its timeout is :infinity
   defp cancel_timer(%{read_timer: nil} = session), do: %{session | read_deadline: nil}
 
   defp cancel_timer(%{read_timer: timer} = session) do

@@ -14,11 +14,15 @@ defmodule Heliostat.Receiver do
 
   alias Heliostat.{ServerConfig, SocketPool}
 
+  # Started by ListenerPoolSupervisor, one per socket:
+  #   start_link({server_pid, config, 1})
   @spec start_link({pid(), ServerConfig.t(), pos_integer()}) :: {:ok, pid()}
   def start_link({server, %ServerConfig{} = config, id}) do
     Task.start_link(__MODULE__, :run, [server, config, id])
   end
 
+  # Looks up this receiver's socket (id 1 -> socket 1) and the handler
+  # supervisor, then loops forever
   @spec run(pid(), ServerConfig.t(), pos_integer()) :: no_return()
   def run(server, %ServerConfig{} = config, id) do
     socket = server |> Heliostat.Server.socket_pool() |> SocketPool.socket_for(id)
@@ -27,6 +31,11 @@ defmodule Heliostat.Receiver do
     loop(config, socket, handler_supervisor, new_limiter())
   end
 
+  # Waits up to recv_timeout for a packet, handles it, and repeats:
+  #   {:ok, {{1, 2, 3, 4}, 5000, "hi"}} -> dispatch
+  #   {:error, :timeout}                -> nothing arrived, wait again
+  #   {:error, :ealready}               -> another recv is pending, retry shortly
+  #   {:error, :closed}                 -> exit, so the supervisor restarts us
   defp loop(config, socket, handler_supervisor, limiter) do
     limiter =
       case config.transport_module.recv(socket, 0, config.recv_timeout) do
@@ -47,7 +56,11 @@ defmodule Heliostat.Receiver do
     loop(config, socket, handler_supervisor, limiter)
   end
 
-  # Asks the transport which session the packet belongs to, then delivers it
+  # Asks the transport which session the packet belongs to, then delivers it:
+  #   {:session, key}  -> to the key's session, starting it if new
+  #   {:existing, key} -> to the key's session only, never starting one
+  #   {:reply, "pong"} -> answered directly, no session involved
+  #   :drop            -> ignored
   defp dispatch(config, socket, handler_supervisor, peer, data, limiter) do
     case config.transport_module.route(data, peer, config.transport_state) do
       {:existing, key} ->
@@ -77,6 +90,8 @@ defmodule Heliostat.Receiver do
     end
   end
 
+  # Finds the session registered under a key:
+  #   find_handler(config, {{1, 2, 3, 4}, 5000}) #=> {:ok, pid} | :error
   # A packet for a session that has ended is dropped, as datagrams allow
   defp find_handler(config, key) do
     case Registry.lookup(config.session_registry, key) do
@@ -85,6 +100,11 @@ defmodule Heliostat.Receiver do
     end
   end
 
+  # Returns the key's session, or starts one if the gate is open and the
+  # peer is under its limit:
+  #   existing session          -> {:ok, pid, limiter}
+  #   new session started       -> {:ok, pid, limiter with the count + 1}
+  #   suspended, limited, error -> {:error, limiter}
   defp find_or_start_handler(config, socket, handler_supervisor, peer, key, limiter) do
     with :error <- find_handler(config, key),
          # Suspended: drop packets that would start a session
@@ -99,8 +119,14 @@ defmodule Heliostat.Receiver do
     end
   end
 
+  # Sessions started per address in the current window:
+  #   %{window_start: 1_000, counts: %{{1, 2, 3, 4} => 2}}
   defp new_limiter, do: %{window_start: System.monotonic_time(:millisecond), counts: %{}}
 
+  # Allows a new session unless the address hit its max this window. With max 2:
+  #   1st and 2nd from {1, 2, 3, 4} -> {:ok, limiter}
+  #   3rd within the same second    -> {:limited, limiter}
+  #   after the window resets       -> {:ok, limiter}
   # Counts per address, not port, so one host can't get around it with many ports
   defp allow(limiter, _peer, :infinity), do: {:ok, limiter}
 
@@ -116,6 +142,9 @@ defmodule Heliostat.Receiver do
     end
   end
 
+  # Starts a handler under the handler supervisor, registered under the key
+  # so the next packet finds it:
+  #   start_handler(config, socket, sup, {{1, 2, 3, 4}, 5000}, key) #=> {:ok, pid}
   defp start_handler(config, socket, handler_supervisor, peer, key) do
     session = Heliostat.Session.new(socket, config.transport_module, peer, config.session_timeout)
 

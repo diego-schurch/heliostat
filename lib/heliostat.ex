@@ -99,6 +99,10 @@ defmodule Heliostat do
   @doc """
   Starts a server linked to the current process. Returns `{:error, reason}`
   when the transport's `init/1` fails, such as on a missing certificate.
+
+  ```elixir
+  {:ok, server} = Heliostat.start_link(port: 1234, handler_module: Echo)
+  ```
   """
   @spec start_link(options()) :: Supervisor.on_start()
   def start_link(opts) do
@@ -107,7 +111,15 @@ defmodule Heliostat do
     end
   end
 
-  @doc "Stops the server, waiting up to `timeout` ms. Sessions get `c:Heliostat.Handler.handle_shutdown/2`."
+  @doc """
+  Stops the server, waiting up to `timeout` ms. Sessions get
+  `c:Heliostat.Handler.handle_shutdown/2`.
+
+  ```elixir
+  :ok = Heliostat.stop(server)
+  :ok = Heliostat.stop(server, 30_000)
+  ```
+  """
   @spec stop(server(), timeout()) :: :ok
   def stop(server, timeout \\ 15_000), do: Supervisor.stop(server, :normal, timeout)
 
@@ -116,21 +128,43 @@ defmodule Heliostat do
   @doc """
   Stops accepting new sessions; existing ones keep running. Packets that would
   start a session are dropped until `resume/1`.
+
+  ```elixir
+  :ok = Heliostat.suspend(server)
+  ```
   """
   @spec suspend(server()) :: :ok | :error
   defdelegate suspend(server), to: SessionGate
 
-  @doc "Accepts new sessions again after `suspend/1`."
+  @doc """
+  Accepts new sessions again after `suspend/1`.
+
+  ```elixir
+  :ok = Heliostat.resume(server)
+  ```
+  """
   @spec resume(server()) :: :ok | :error
   defdelegate resume(server), to: SessionGate
 
-  @doc "Returns whether the server accepts new sessions."
+  @doc """
+  Returns whether the server accepts new sessions.
+
+  ```elixir
+  {:ok, :running} = Heliostat.status(server)
+  ```
+  """
   @spec status(server()) :: {:ok, status()} | :error
   defdelegate status(server), to: SessionGate
 
   # Inspecting
 
-  @doc "Returns the address and port the server listens on."
+  @doc """
+  Returns the address and port the server listens on. Useful with `port: 0`.
+
+  ```elixir
+  {:ok, {{0, 0, 0, 0}, 54321}} = Heliostat.local_info(server)
+  ```
+  """
   @spec local_info(server()) :: {:ok, Heliostat.Transport.socket_info()} | :error
   def local_info(server) do
     case Server.socket_pool(server) do
@@ -139,7 +173,13 @@ defmodule Heliostat do
     end
   end
 
-  @doc "Returns the pids of the server's sessions."
+  @doc """
+  Returns the pids of the server's sessions.
+
+  ```elixir
+  {:ok, [#PID<0.200.0>, #PID<0.201.0>]} = Heliostat.session_pids(server)
+  ```
+  """
   @spec session_pids(server()) :: {:ok, [pid()]} | :error
   def session_pids(server) do
     case Server.handler_supervisor(server) do
@@ -152,7 +192,14 @@ defmodule Heliostat do
     end
   end
 
-  @doc "Returns the server's status, local address and number of sessions."
+  @doc """
+  Returns the server's status, local address and number of sessions.
+
+  ```elixir
+  {:ok, %{status: :running, local_info: {{0, 0, 0, 0}, 1234}, sessions: 2}} =
+    Heliostat.info(server)
+  ```
+  """
   @spec info(server()) :: {:ok, info()} | :error
   def info(server) do
     with {:ok, status} <- status(server),

@@ -245,7 +245,13 @@ defmodule Heliostat.Transport do
     end)
   end
 
-  @doc "Removes a Unix socket file. Other files at the path are left alone."
+  @doc """
+  Removes a Unix socket file. Other files at the path are left alone.
+
+  ```elixir
+  :ok = Heliostat.Transport.remove_socket_file("/tmp/app.sock")
+  ```
+  """
   @spec remove_socket_file(Path.t() | nil) :: :ok
   def remove_socket_file(nil), do: :ok
 
@@ -272,7 +278,9 @@ defmodule Heliostat.Transport do
     Enum.any?(options, &overrides?(&1, required))
   end
 
-  # Unix sockets are addressed by path, so port sharing doesn't apply to them
+  # Unix sockets are addressed by path, so port sharing doesn't apply to them:
+  #   IP   -> [reuseport: true, reuseport_lb: true, buffer: 65536, active: false]
+  #   Unix -> [buffer: 65536, active: false]
   defp default_options(transport, user_options) do
     if unix_path(user_options) do
       Keyword.drop(transport.default_options(), [:reuseport, :reuseport_lb])
@@ -281,6 +289,9 @@ defmodule Heliostat.Transport do
     end
   end
 
+  # Whether one option changes a required one. With required [mode: :binary]:
+  #   {:mode, :list} or :list -> true
+  #   {:active, 10}           -> false
   # `:list` and `:binary` are bare atoms for the `mode` option
   defp overrides?(:list, required), do: overrides?({:mode, :list}, required)
   defp overrides?(:binary, required), do: overrides?({:mode, :binary}, required)

@@ -38,6 +38,9 @@ defmodule Heliostat.ServerConfig do
             genserver_options: [],
             supervisor_options: []
 
+  # Applies defaults and checks for unknown options:
+  #   new(handler_module: Echo)  #=> %ServerConfig{port: 4000, num_sockets: 8, ...}
+  #   new(handler_module: Echo, typo: 1) #=> raises KeyError
   @spec new(Heliostat.options()) :: t()
   def new(opts) do
     # Read at runtime, not compile time
@@ -46,6 +49,7 @@ defmodule Heliostat.ServerConfig do
     struct!(__MODULE__, opts)
   end
 
+  # init_transport(config) #=> {:ok, %ServerConfig{transport_state: ...}} | {:error, reason}
   @doc "Runs the transport's `init/1` and keeps its state in the config."
   @spec init_transport(t()) :: {:ok, t()} | {:error, term()}
   def init_transport(%__MODULE__{} = config) do
@@ -59,7 +63,9 @@ defmodule Heliostat.ServerConfig do
   @doc "Sockets to open, and receivers to start: one for a Unix path, else `num_sockets`."
   @spec sockets_to_open(t()) :: pos_integer()
   def sockets_to_open(%__MODULE__{} = config) do
-    # A Unix socket's path can be bound only once
+    # A Unix socket's path can be bound only once:
+    #   transport_options: [ifaddr: {:local, "/tmp/app.sock"}] -> 1
+    #   num_sockets: 8                                         -> 8
     if Heliostat.Transport.unix_path(config.transport_options) do
       1
     else

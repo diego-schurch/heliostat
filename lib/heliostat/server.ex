@@ -9,6 +9,9 @@ defmodule Heliostat.Server do
     Supervisor.start_link(__MODULE__, config)
   end
 
+  # Child lookups return nil while that child is down or restarting:
+  #   socket_pool(server) #=> #PID<0.180.0> | nil
+
   @doc "Returns the pid of the server's `Heliostat.SocketPool`."
   @spec socket_pool(Supervisor.supervisor()) :: pid() | nil
   def socket_pool(server), do: child(server, Heliostat.SocketPool)
@@ -21,6 +24,8 @@ defmodule Heliostat.Server do
   @spec listener_pool(Supervisor.supervisor()) :: pid() | nil
   def listener_pool(server), do: child(server, Heliostat.ListenerPoolSupervisor)
 
+  # The name is in the child id, so it can be read without asking the Registry:
+  #   session_registry(server) #=> :"Elixir.Heliostat.SessionRegistry.42"
   @doc "Returns the name of the server's session registry."
   @spec session_registry(Supervisor.supervisor()) :: atom() | nil
   def session_registry(server) do
@@ -53,7 +58,8 @@ defmodule Heliostat.Server do
     Supervisor.init(children, strategy: :rest_for_one)
   end
 
-  # nil while the child is missing or restarting
+  # Finds a child's pid by id; nil while the child is missing or restarting:
+  #   child(server, Heliostat.SocketPool) #=> #PID<0.180.0>
   defp child(server, id) do
     case List.keyfind(Supervisor.which_children(server), id, 0) do
       {^id, pid, _type, _modules} when is_pid(pid) -> pid

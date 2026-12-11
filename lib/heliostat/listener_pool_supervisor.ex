@@ -11,6 +11,8 @@ defmodule Heliostat.ListenerPoolSupervisor do
     Supervisor.start_link(__MODULE__, {server, config})
   end
 
+  # One receiver per socket, each with a unique id:
+  #   num_sockets: 3 -> {Receiver, 1}, {Receiver, 2}, {Receiver, 3}
   @impl Supervisor
   def init({server, %ServerConfig{} = config}) do
     children =
