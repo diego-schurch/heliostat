@@ -47,8 +47,26 @@ All options are listed in the `Heliostat` module docs.
 
 ### Transports
 
-Transports implement `Heliostat.Transport`. `Heliostat.Transports.UDP` is built
-in (also Unix sockets).
+Transports implement `Heliostat.Transport`. Two are built in:
+
+- `Heliostat.Transports.UDP` (also Unix sockets), the default
+- `Heliostat.Transports.DTLS`: DTLS 1.2 with
+  [he_dtls](https://github.com/diego-schurch/he_dtls), pure Elixir. Add
+  `{:he_dtls, "~> 0.1"}` to your deps to use it.
+
+```elixir
+Heliostat.start_link(
+  port: 1234,
+  handler_module: Echo,
+  transport_module: Heliostat.Transports.DTLS,
+  transport_options: [dtls: [certfile: "cert.pem", keyfile: "key.pem"]]
+)
+```
+
+With DTLS, a client must first return a cookie (a HelloVerifyRequest) before
+it gets a session, so a spoofed address can't start one. Set
+`:max_new_sessions_per_ip` and `:handshake_timeout` to limit what any one
+address can cause.
 
 Every transport works the same way: the server's sockets receive all packets,
 the transport's `route/3` names the session each packet belongs to, and the

@@ -24,15 +24,16 @@ defmodule Heliostat do
   * `:handler_options` - initial handler state. Defaults to `[]`
   * `:port` - defaults to `4000`; `0` lets the OS pick one
   * `:session_timeout` - idle ms before a session ends. Defaults to `60_000`
-  * `:transport_module` - `Heliostat.Transports.UDP` (default), or any module
-    implementing `Heliostat.Transport`
+  * `:transport_module` - `Heliostat.Transports.UDP` (default),
+    `Heliostat.Transports.DTLS` (with the optional `he_dtls` dependency), or
+    any module implementing `Heliostat.Transport`
   * `:transport_options` - passed to the transport's `init/1` and `open_socket/2`
   * `:num_sockets` - sockets sharing the port, each with its own receiver. Defaults
     to the number of schedulers
   * `:max_new_sessions_per_ip` - sessions an IP address may start per second, on
     each socket; packets over it are dropped. Defaults to `:infinity`. Worth
-    setting when sessions start with a handshake, since a spoofed address can
-    start them
+    setting when sessions start with a handshake, since each one costs the
+    server work (with DTLS, only once the client has returned a cookie)
   * `:recv_timeout` - ms each `recv` waits before retrying. Defaults to `1_000`
   * `:handshake_timeout` - ms allowed for a session protocol's handshake, such as
     DTLS. Defaults to `15_000`

@@ -7,7 +7,9 @@ defmodule Heliostat.FakeProtocol do
   #   "finish"  -> replies "welcome", cancels the timer, :established
   #   "again"   -> :established a second time
   #   "pair"    -> two data actions, "cont" then "after"
-  #   "close"   -> :closed
+  #   "close"   -> {:closed, :peer_closed}
+  #   "shut"    -> {:closed, :local_closed}
+  #   "alert"   -> replies "alert", then {:closed, {:error, :bad_record_mac}}
   #   "boom"    -> {:error, :boom}
   #   anything  -> {:data, "dec:" <> data}
   #
@@ -35,7 +37,12 @@ defmodule Heliostat.FakeProtocol do
 
   def session_recv("again", protocol), do: {:ok, [:established], protocol}
   def session_recv("pair", protocol), do: {:ok, [{:data, "cont"}, {:data, "after"}], protocol}
-  def session_recv("close", protocol), do: {:ok, [:closed], protocol}
+  def session_recv("close", protocol), do: {:ok, [{:closed, :peer_closed}], protocol}
+  def session_recv("shut", protocol), do: {:ok, [{:closed, :local_closed}], protocol}
+
+  def session_recv("alert", protocol),
+    do: {:ok, [{:send, "alert"}, {:closed, {:error, :bad_record_mac}}], protocol}
+
   def session_recv("boom", _protocol), do: {:error, :boom}
   def session_recv(data, protocol), do: {:ok, [{:data, "dec:" <> data}], protocol}
 
@@ -241,6 +248,39 @@ defmodule Heliostat.SessionProtocolTest do
 
     assert_receive {:handler, _, :close}
     assert recv(client) == "bye"
+  end
+
+  test "the protocol closing the session itself runs handle_close" do
+    {_server, port} = start_server()
+    client = client(port)
+    handshake(client)
+
+    send_packet(client, "shut")
+
+    assert_receive {:handler, _, :close}
+    assert recv(client) == "bye"
+  end
+
+  test "the protocol closing with an error during the handshake is a handshake error" do
+    {_server, port} = start_server()
+    client = client(port)
+
+    send_packet(client, "alert")
+
+    # The protocol's own datagrams go out before the session stops
+    assert recv(client) == "alert"
+    assert_receive {:handler, _, {:error, {:handshake, :bad_record_mac}}}
+  end
+
+  test "the protocol closing with an error after the handshake is a protocol error" do
+    {_server, port} = start_server()
+    client = client(port)
+    handshake(client)
+
+    send_packet(client, "alert")
+
+    assert recv(client) == "alert"
+    assert_receive {:handler, _, {:error, {:protocol, :bad_record_mac}}}
   end
 
   test "several data actions reach the handler in order" do

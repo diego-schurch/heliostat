@@ -13,8 +13,8 @@ defmodule Heliostat.Handler do
   2. `c:handle_packet/3` runs for every packet from the client, decrypted when
      the transport encrypts.
   3. The session ends with one of:
-     * `c:handle_close/2` - a callback returned `{:close, state}`, or the
-       client closed the session (with a session protocol)
+     * `c:handle_close/2` - a callback returned `{:close, state}`, or, with a
+       session protocol, the client or the protocol closed the session
      * `c:handle_timeout/2` - no packet for `:session_timeout` ms
      * `c:handle_error/3` - a callback returned `{:error, reason, state}`, the
        process crashed, the handshake failed (`{:handshake, reason}`) or the
@@ -380,7 +380,7 @@ defmodule Heliostat.Handler do
   #   {:timer, 1_000}   -> session_timer/1 runs in 1 s ({:timer, :cancel} stops it)
   #   :established      -> handshake done, handle_session/2 runs
   #   {:data, "hi"}     -> handle_packet/3 runs
-  #   :closed           -> the client closed the session
+  #   {:closed, reason} -> the session ends (see the clauses below)
   defp run_action(_module, {:send, datagram}, session, state) do
     # Best effort, like any datagram
     _ = session.transport_module.send(session.socket, session.peer, datagram)
@@ -413,8 +413,18 @@ defmodule Heliostat.Handler do
   # Data can't arrive before the handshake ends; drop it if a protocol sends some
   defp run_action(_module, {:data, _data}, session, state), do: {:noreply, {session, state}}
 
-  defp run_action(_module, :closed, session, state) do
-    {:stop, {:shutdown, :peer_closed}, {cancel_timer(session), state}}
+  # The protocol ended the session. Closing, by the client or by the protocol,
+  # reaches handle_close; an error reaches handle_error, as a handshake error
+  # before :established and a protocol error after:
+  #   {:closed, :peer_closed}            -> {:shutdown, :peer_closed}
+  #   {:closed, {:error, :bad_record_mac}} -> {:shutdown, {:handshake, :bad_record_mac}}
+  defp run_action(_module, {:closed, reason}, session, state)
+       when reason in [:local_closed, :peer_closed] do
+    {:stop, {:shutdown, reason}, {cancel_timer(session), state}}
+  end
+
+  defp run_action(_module, {:closed, {:error, reason}}, session, state) do
+    {:stop, protocol_error(session, reason), {cancel_timer(session), state}}
   end
 
   # Errors before the handshake ends are handshake errors:
