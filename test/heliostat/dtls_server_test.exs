@@ -114,6 +114,36 @@ defmodule Heliostat.DTLSServerTest do
     end
   end
 
+  # A relay that clients connect to: it passes everything both ways, and
+  # the server sees every client at the relay's one address and port, as
+  # clients behind a NAT that reuses ports. Server datagrams go to the
+  # client that sent last. Returns the relay's port.
+  #
+  #   shared_relay(server_port) #=> 52345
+  defp shared_relay(server_port) do
+    {:ok, relay} = :gen_udp.open(0, [:binary, active: false, ip: {127, 0, 0, 1}])
+    {:ok, relay_port} = :inet.port(relay)
+    pid = spawn_link(fn -> shared(relay, server_port, nil) end)
+    :ok = :gen_udp.controlling_process(relay, pid)
+    relay_port
+  end
+
+  # Passes datagrams as shared_relay/1 says, forever.
+  #
+  #   shared(socket, server_port, nil) #=> never returns
+  defp shared(socket, server_port, client) do
+    case :gen_udp.recv(socket, 0) do
+      {:ok, {_ip, ^server_port, data}} ->
+        {ip, port} = client
+        :ok = :gen_udp.send(socket, ip, port, data)
+        shared(socket, server_port, client)
+
+      {:ok, {ip, port, data}} ->
+        :ok = :gen_udp.send(socket, {127, 0, 0, 1}, server_port, data)
+        shared(socket, server_port, {ip, port})
+    end
+  end
+
   test "an :ssl client completes a handshake and keeps one session" do
     {server, port} = start_server()
     {:ok, client} = connect(port)
@@ -121,6 +151,21 @@ defmodule Heliostat.DTLSServerTest do
     assert request(client, "a") == "1:a"
     assert request(client, "b") == "2:b"
     assert_received {:handler, _, {:session, {{127, 0, 0, 1}, _}}}
+    assert sessions(server) == 1
+  end
+
+  # RFC 6347, 4.2.8: a client that starts over from the same address and
+  # port (a reboot, a NAT reusing the port) proves itself with a cookie; its
+  # old session ends and its resent ClientHello starts a new one
+  test "a client starting over from the same address gets a new session" do
+    {server, port} = start_server()
+    relay = shared_relay(port)
+    {:ok, first} = connect(relay)
+    assert request(first, "a") == "1:a"
+
+    {:ok, second} = connect(relay)
+    assert_receive {:handler, _, :close}, 3_000
+    assert request(second, "a") == "1:a"
     assert sessions(server) == 1
   end
 

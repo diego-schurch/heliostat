@@ -54,6 +54,13 @@ if Code.ensure_loaded?(HeDTLS) do
     `{:protocol, reason}`. A close_notify from the client reaches
     `c:Heliostat.Handler.handle_close/2`, and every session that ends sends
     the client a close_notify.
+
+    A client that starts over from the same address and port (after a
+    reboot, or behind a NAT that reuses the port) ends its old session
+    through `c:Heliostat.Handler.handle_close/2` once its new ClientHello
+    returns a valid cookie (RFC 6347, section 4.2.8). That ClientHello is
+    dropped with the old session; the client's resend, about a second
+    later, starts the new one.
     """
 
     alias Heliostat.Session
@@ -234,15 +241,23 @@ if Code.ensure_loaded?(HeDTLS) do
     def info(%Session{protocol: conn}), do: HeDTLS.info(conn)
 
     # he_dtls's actions are Heliostat's, except how a connection ends:
-    #   {:closed, :normal}      -> {:closed, :local_closed}  (we closed it)
-    #   {:closed, :peer_closed} -> {:closed, :peer_closed}   (a close_notify)
+    #   {:closed, :normal}         -> {:closed, :local_closed}  (we closed it)
+    #   {:closed, :peer_closed}    -> {:closed, :peer_closed}   (a close_notify)
+    #   {:closed, :peer_restarted} -> {:closed, :peer_closed}   (the client started over)
     #   {:closed, {:alert, :unknown_ca}} -> {:closed, {:error, {:alert, :unknown_ca}}}
     defp actions(actions) do
       Enum.map(actions, fn
-        {:closed, :normal} -> {:closed, :local_closed}
-        {:closed, :peer_closed} -> {:closed, :peer_closed}
-        {:closed, reason} -> {:closed, {:error, reason}}
-        action -> action
+        {:closed, :normal} ->
+          {:closed, :local_closed}
+
+        {:closed, reason} when reason in [:peer_closed, :peer_restarted] ->
+          {:closed, :peer_closed}
+
+        {:closed, reason} ->
+          {:closed, {:error, reason}}
+
+        action ->
+          action
       end)
     end
 
