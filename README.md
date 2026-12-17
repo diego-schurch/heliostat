@@ -98,7 +98,7 @@ runs `handle_shutdown/2`. `Heliostat.stop/2` waits up to 15 seconds by default.
 graph TD;
   Server(Server: supervisor, rest_for_one)-->SocketPool(SocketPool: gen_server);
   Server-->SessionRegistry(SessionRegistry: registry);
-  Server-->HandlerSupervisor(DynamicSupervisor);
+  Server-->HandlerSupervisor(HandlerSupervisor: dynamic supervisor);
   Server-->ListenerPoolSupervisor(ListenerPoolSupervisor: supervisor);
   ListenerPoolSupervisor--"1...n"-->Receiver(Receiver: task);
   HandlerSupervisor--1...n-->Handler(Handler: gen_server);
@@ -107,7 +107,7 @@ graph TD;
 - `SocketPool` owns the sockets: several on one port, which the OS
   load-balances on Linux (see [Platforms](#platforms))
 - `SessionRegistry` maps route keys to sessions and stores the suspend status
-- `DynamicSupervisor` runs one `Handler` per session, which also runs the
+- `HandlerSupervisor` runs one `Handler` per session, which also runs the
   transport's session protocol when it has one
 - `Receiver`s, one per socket, read packets and deliver each to its session,
   starting new ones
@@ -122,7 +122,7 @@ Heliostat runs anywhere OTP does, with two differences worth knowing:
   with `reuseport_lb`. Linux spreads clients across them, so each socket's
   receiver takes a share of the traffic. macOS has no load-balancing
   version of `SO_REUSEPORT`: all the sockets bind, but every datagram goes
-  to one of them, so one receiver does all the work. Everything still
+  to the last one opened, so one receiver does all the work. Everything still
   works; it just doesn't scale across cores there. Use Linux in production.
 - **Datagram size.** A packet must fit in one datagram. macOS caps UDP
   datagrams at 9216 bytes by default (`sysctl net.inet.udp.maxdgram`);
