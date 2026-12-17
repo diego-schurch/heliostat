@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-17)
 
 The first release: a datagram server with pluggable transports, built like
 Thousand Island but for UDP.
