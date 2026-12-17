@@ -151,7 +151,6 @@ changelog says what changed. 1.0.0 comes when all of these are done:
       change needed in that time
 - [ ] Used by at least one project other than its author's, and its
       feedback taken in
-- [ ] HeDTLS at 1.0.0, since the DTLS transport depends on it
 - [ ] Continuous integration on GitHub Actions: the suite, Dialyzer and the
       formatter, on Linux and macOS, on every supported Elixir and OTP
       version
