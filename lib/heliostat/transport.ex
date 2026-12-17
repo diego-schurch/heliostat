@@ -262,10 +262,12 @@ defmodule Heliostat.Transport do
   def remove_socket_file(nil), do: :ok
 
   def remove_socket_file(path) do
-    case File.lstat(path) do
-      {:ok, %File.Stat{type: :other}} -> File.rm(path)
-      _ -> :ok
-    end
+    # Best effort: a file that can't be removed is left as it is
+    _ =
+      case File.lstat(path) do
+        {:ok, %File.Stat{type: :other}} -> File.rm(path)
+        _ -> :ok
+      end
 
     :ok
   end
