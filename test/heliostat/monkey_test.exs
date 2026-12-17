@@ -38,14 +38,16 @@ defmodule Heliostat.MonkeyTest do
     {server, port, id}
   end
 
-  # The number of sessions running.
+  # The number of sessions running. Counts live processes, not the
+  # supervisor's children: the test sees a session's DOWN before the
+  # supervisor has handled its EXIT, so for a moment a dead one is listed.
   #
   #   sessions(server) #=> 2
   defp sessions(server) do
     server
     |> Server.handler_supervisor()
-    |> DynamicSupervisor.count_children()
-    |> Map.get(:active)
+    |> DynamicSupervisor.which_children()
+    |> Enum.count(fn {_id, pid, _type, _modules} -> is_pid(pid) and Process.alive?(pid) end)
   end
 
   # One random step: a client and what it sends.
