@@ -96,6 +96,27 @@ defmodule Heliostat.HandlerTest do
     assert_receive {:handler, _, :close}
   end
 
+  test "a packet right after a session ends starts a new session" do
+    {server, port} = start_server()
+    client = client()
+    assert request(client, port, "a") == "1:a"
+
+    # A Registry drops a dead process's key only when its partition handles
+    # the DOWN, so until then lookups still return the dead pid. Suspending
+    # the partition holds that window open; under load it happens by itself.
+    partition = Module.concat(Server.session_registry(server), "PIDPartition0")
+    :sys.suspend(partition)
+    on_exit(fn -> if Process.whereis(partition), do: :sys.resume(partition) end)
+
+    :ok = UDP.send(client, {{127, 0, 0, 1}, port}, "close")
+    assert_receive {:handler, pid, :close}
+    ref = Process.monitor(pid)
+    assert_receive {:DOWN, ^ref, :process, ^pid, _reason}
+
+    assert request(client, port, "b") == "1:b"
+    :sys.resume(partition)
+  end
+
   test "returning {:error, reason, state} calls handle_error" do
     {_server, port} = start_server()
 
