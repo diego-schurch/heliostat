@@ -117,14 +117,29 @@ defmodule Heliostat.HandlerTest do
     :sys.resume(partition)
   end
 
-  test "returning {:error, reason, state} calls handle_error" do
+  test "returning {:error, reason, state} calls handle_error, and logs no crash report" do
     {_server, port} = start_server()
 
-    # The handler stops with a non-shutdown reason, which logs an error report
-    ExUnit.CaptureLog.capture_log(fn ->
-      :ok = UDP.send(client(), {{127, 0, 0, 1}, port}, "error")
-      assert_receive {:handler, _, {:error, :boom}}
-    end)
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        :ok = UDP.send(client(), {{127, 0, 0, 1}, port}, "error")
+        assert_receive {:handler, pid, {:error, :boom}}
+        # The report comes from terminate/2: wait for the exit, which is when
+        # OTP would log a crash report
+        ref = Process.monitor(pid)
+        assert_receive {:DOWN, ^ref, :process, ^pid, _reason}
+      end)
+
+    assert log == ""
+  end
+
+  test "an error whose reason looks like a close still calls handle_error" do
+    {_server, port} = start_server()
+
+    :ok = UDP.send(client(), {{127, 0, 0, 1}, port}, "error_local_closed")
+
+    assert_receive {:handler, _, {:error, :local_closed}}
+    refute_received {:handler, _, :close}
   end
 
   test "calls handle_shutdown when the server stops" do

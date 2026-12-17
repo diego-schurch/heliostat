@@ -6,7 +6,8 @@ defmodule Heliostat.TestHandler do
   # Special packets: "close" returns {:close, state}, "error" returns
   # {:error, :boom, state}, "short" sets a 50ms timeout for the next packet only,
   # "persist" sets a 50ms timeout for good, "forever" sets no timeout for good,
-  # and "timeout" returns {:error, :timeout, state}.
+  # "timeout" returns {:error, :timeout, state}, and "error_local_closed"
+  # returns {:error, :local_closed, state}.
 
   use Heliostat.Handler
 
@@ -21,6 +22,7 @@ defmodule Heliostat.TestHandler do
   @impl Heliostat.Handler
   def handle_packet("close", _session, state), do: {:close, state}
   def handle_packet("error", _session, state), do: {:error, :boom, state}
+  def handle_packet("error_local_closed", _session, state), do: {:error, :local_closed, state}
 
   def handle_packet("short", _session, state), do: {:continue, state, 50}
   def handle_packet("persist", _session, state), do: {:continue, state, {:persistent, 50}}
