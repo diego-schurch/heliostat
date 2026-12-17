@@ -26,3 +26,6 @@ heliostat-*.tar
 
 # ElixirLS build cache.
 /.elixir_ls/
+
+# Notes for the maintainer and Claude, not part of the project
+/agent/
