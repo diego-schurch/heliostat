@@ -33,6 +33,9 @@ Thousand Island but for UDP.
   state}` or `{:error, reason, state}`; a timeout of `{:persistent, ms}`
   changes the session's idle timeout for good, and `:infinity` turns it
   off
+- `{:error, reason, state}` ends the session quietly: `handle_error/3` gets
+  the reason and the process exits with `{:shutdown, {:error, reason}}`, so
+  OTP logs no crash report. A raise in a callback still logs one.
 - `Heliostat.Session.send/2` pushes data to the client at any time;
   `peername/1`, `sockname/1` and `secure?/1` describe the session
 

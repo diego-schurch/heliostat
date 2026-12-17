@@ -20,6 +20,17 @@ defmodule HeliostatTest do
     assert Heliostat.local_info(server) == :error
   end
 
+  test "sessions run under the server's own HandlerSupervisor" do
+    server = start_supervised!({Heliostat, port: 0, handler_module: Heliostat.TestHandler})
+
+    assert {:handler_supervisor, pid, :supervisor, [Heliostat.HandlerSupervisor]} =
+             List.keyfind(Supervisor.which_children(server), :handler_supervisor, 0)
+
+    # What observer and crash reports show for the process
+    assert Process.info(pid, :dictionary) |> elem(1) |> Keyword.get(:"$initial_call") ==
+             {:supervisor, Heliostat.HandlerSupervisor, 1}
+  end
+
   describe "UDP" do
     setup do
       server =

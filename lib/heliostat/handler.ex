@@ -18,7 +18,10 @@ defmodule Heliostat.Handler do
      * `c:handle_timeout/2` - no packet for `:session_timeout` ms
      * `c:handle_error/3` - a callback returned `{:error, reason, state}`, the
        process crashed, the handshake failed (`{:handshake, reason}`) or the
-       session protocol failed (`{:protocol, reason}`)
+       session protocol failed (`{:protocol, reason}`). Returning
+       `{:error, reason, state}` logs nothing: the process exits with
+       `{:shutdown, {:error, reason}}`, so log in `c:handle_error/3` if you
+       want a record. A raise in a callback still logs a crash report.
      * `c:handle_shutdown/2` - the server is stopping
 
   The handler is a `GenServer`, so it can take other messages too. In
@@ -200,6 +203,11 @@ defmodule Heliostat.Handler do
         Heliostat.Handler.close_session(session)
       end
 
+      def terminate({:shutdown, {:error, reason}}, {%Heliostat.Session{} = session, state}) do
+        _ = __MODULE__.handle_error(reason, session, state)
+        Heliostat.Handler.close_session(session)
+      end
+
       def terminate(:shutdown, {%Heliostat.Session{} = session, state}) do
         _ = __MODULE__.handle_shutdown(session, state)
         Heliostat.Handler.close_session(session)
@@ -244,7 +252,10 @@ defmodule Heliostat.Handler do
   #   {:continue, state}       -> {:noreply, ...}, timer reset to read_timeout
   #   {:continue, state, 50}   -> {:noreply, ...}, 50 ms for the next packet only
   #   {:close, state}          -> {:stop, {:shutdown, :local_closed}, ...}
-  #   {:error, :boom, state}   -> {:stop, :boom, ...}
+  #   {:error, :boom, state}   -> {:stop, {:shutdown, {:error, :boom}}, ...}
+  # A shutdown reason, so OTP logs no crash report: handle_error/3 has the
+  # error, and a raise in a callback still logs one. Wrapped in {:error, _}
+  # so a reason like :local_closed can't pass for a close.
   @spec handle_continuation(handler_result(), Session.t()) :: genserver_result()
   def handle_continuation(result, session) do
     case result do
@@ -268,7 +279,7 @@ defmodule Heliostat.Handler do
         {:stop, {:shutdown, :timeout}, {cancel_timer(session), state}}
 
       {:error, reason, state} ->
-        {:stop, reason, {cancel_timer(session), state}}
+        {:stop, {:shutdown, {:error, reason}}, {cancel_timer(session), state}}
     end
   end
 

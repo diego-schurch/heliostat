@@ -16,7 +16,7 @@ defmodule Heliostat.Server do
   @spec socket_pool(Supervisor.supervisor()) :: pid() | nil
   def socket_pool(server), do: child(server, Heliostat.SocketPool)
 
-  @doc "Returns the pid of the `DynamicSupervisor` the server's handlers run under."
+  @doc "Returns the pid of the `HandlerSupervisor` the server's handlers run under."
   @spec handler_supervisor(Supervisor.supervisor()) :: pid() | nil
   def handler_supervisor(server), do: child(server, :handler_supervisor)
 
@@ -49,9 +49,7 @@ defmodule Heliostat.Server do
          keys: :unique, name: session_registry, meta: Heliostat.SessionGate.meta(config)},
         id: {:session_registry, session_registry}
       ),
-      Supervisor.child_spec({DynamicSupervisor, strategy: :one_for_one},
-        id: :handler_supervisor
-      ),
+      Supervisor.child_spec({Heliostat.HandlerSupervisor, []}, id: :handler_supervisor),
       {Heliostat.ListenerPoolSupervisor, {self(), config}}
     ]
 
