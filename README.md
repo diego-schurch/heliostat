@@ -16,7 +16,7 @@ implementing the `Heliostat.Handler` behaviour.
 ### Handlers
 
 Every client gets its own session: a process running your handler that keeps
-state between packets. An echo server takes a few lines (see [examples](examples)):
+state between packets. An echo server takes a few lines (see [examples](https://github.com/diego-schurch/heliostat/tree/main/examples)):
 
 ```elixir
 defmodule Echo do
@@ -104,7 +104,8 @@ graph TD;
   HandlerSupervisor--1...n-->Handler(Handler: gen_server);
 ```
 
-- `SocketPool` owns the sockets: several on one port, load-balanced by Linux
+- `SocketPool` owns the sockets: several on one port, which the OS
+  load-balances on Linux (see [Platforms](#platforms))
 - `SessionRegistry` maps route keys to sessions and stores the suspend status
 - `DynamicSupervisor` runs one `Handler` per session, which also runs the
   transport's session protocol when it has one
@@ -113,24 +114,82 @@ graph TD;
 
 Each server has its own SessionRegistry, so one node can run many servers.
 
-## Development
+## Platforms
 
-```sh
-mix test
-```
+Heliostat runs anywhere OTP does, with two differences worth knowing:
 
-Open an issue before large changes.
+- **Sharing the port.** The socket pool opens several sockets on one port
+  with `reuseport_lb`. Linux spreads clients across them, so each socket's
+  receiver takes a share of the traffic. macOS has no load-balancing
+  version of `SO_REUSEPORT`: all the sockets bind, but every datagram goes
+  to one of them, so one receiver does all the work. Everything still
+  works; it just doesn't scale across cores there. Use Linux in production.
+- **Datagram size.** A packet must fit in one datagram. macOS caps UDP
+  datagrams at 9216 bytes by default (`sysctl net.inet.udp.maxdgram`);
+  Linux allows up to 65,507 bytes over IPv4. Over a real network, keep
+  packets under the path MTU (about 1,200 bytes is safe) to avoid IP
+  fragmentation.
 
 ## Installation
 
 ```elixir
 def deps do
   [
-    {:heliostat, "~> 0.1.0"}
+    {:heliostat, "~> 0.1"},
+    # Only for Heliostat.Transports.DTLS
+    {:he_dtls, "~> 0.1"}
   ]
 end
 ```
 
+## Road to 1.0.0
+
+0.x versions may still change the API between minor versions; the
+changelog says what changed. 1.0.0 comes when all of these are done:
+
+- [ ] Used in production for at least three months, with no breaking
+      change needed in that time
+- [ ] Used by at least one project other than its author's, and its
+      feedback taken in
+- [ ] HeDTLS at 1.0.0, since the DTLS transport depends on it
+- [ ] Continuous integration on GitHub Actions: the suite, Dialyzer and the
+      formatter, on Linux and macOS, on every supported Elixir and OTP
+      version
+- [ ] A support policy for Elixir and OTP versions, written down
+- [ ] Benchmarks: packets per second, sessions per server and memory per
+      session, on UDP and DTLS, published in the docs
+- [ ] Telemetry events for sessions starting and ending, packets and errors
+- [ ] Guides: writing a handler, writing a transport, and running behind a
+      load balancer
+- [ ] The public API reviewed once more, and anything deprecated removed
+
+## Contributing
+
+Pull requests are welcome. For anything bigger than a fix, open an issue
+first, so we can agree on the approach before you write the code.
+
+Every pull request needs:
+
+- **A test first.** Write the failing test, then the code that makes it
+  pass. A fix comes with a test that fails without it.
+- **A comment on every function** saying what it does, with an example,
+  private functions included.
+- **No new runtime dependencies,** and no native code: only OTP, plus
+  HeDTLS (optional) for DTLS.
+- **A clean run** of:
+
+  ```sh
+  mix format --check-formatted
+  mix compile --warnings-as-errors
+  mix test
+  ```
+
+- **A changelog entry** for anything users will notice.
+
+Security problems are the exception: don't open an issue or a pull request
+for them. Report them privately through the repository's
+[Security tab](https://github.com/diego-schurch/heliostat/security/advisories/new) instead.
+
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/diego-schurch/heliostat/blob/main/LICENSE).
