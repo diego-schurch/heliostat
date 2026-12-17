@@ -41,8 +41,8 @@ defmodule Heliostat.MixProject do
   defp deps do
     [
       # DTLS for Heliostat.Transports.DTLS; optional, so UDP-only users don't
-      # pull it in. A path while both are in development
-      {:he_dtls, path: "../he_dtls", optional: true}
+      # pull it in
+      {:he_dtls, "~> 0.1", optional: true}
     ]
   end
 end

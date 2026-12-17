@@ -206,10 +206,14 @@ defmodule Heliostat.DTLSServerTest do
     assert sessions(server) == 8
   end
 
+  # 8000 bytes: far above the 1200-byte datagrams of the handshake, but
+  # under macOS's largest UDP datagram (net.inet.udp.maxdgram, 9216 by
+  # default). Each side sends a message as one record in one datagram, so
+  # 10000 bytes failed there with :emsgsize; Linux allows about 64 KB.
   test "a large message goes both ways" do
     {_server, port} = start_server()
     {:ok, client} = connect(port)
-    message = :binary.copy("x", 10_000)
+    message = :binary.copy("x", 8_000)
 
     assert request(client, message) == "1:" <> message
   end
