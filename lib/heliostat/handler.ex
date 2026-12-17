@@ -434,10 +434,11 @@ defmodule Heliostat.Handler do
 
   # Replaces the protocol timer; a new token makes the old one's message ignored
   defp set_protocol_timer(session, ms) do
-    case session.protocol_timer do
-      {timer, _token} -> cancel(timer)
-      nil -> :ok
-    end
+    _ =
+      case session.protocol_timer do
+        {timer, _token} -> cancel(timer)
+        nil -> :ok
+      end
 
     case ms do
       :cancel ->

@@ -96,6 +96,27 @@ defmodule Heliostat.HandlerTest do
     assert_receive {:handler, _, :close}
   end
 
+  test "a packet right after a session ends starts a new session" do
+    {server, port} = start_server()
+    client = client()
+    assert request(client, port, "a") == "1:a"
+
+    # A Registry drops a dead process's key only when its partition handles
+    # the DOWN, so until then lookups still return the dead pid. Suspending
+    # the partition holds that window open; under load it happens by itself.
+    partition = Module.concat(Server.session_registry(server), "PIDPartition0")
+    :sys.suspend(partition)
+    on_exit(fn -> if Process.whereis(partition), do: :sys.resume(partition) end)
+
+    :ok = UDP.send(client, {{127, 0, 0, 1}, port}, "close")
+    assert_receive {:handler, pid, :close}
+    ref = Process.monitor(pid)
+    assert_receive {:DOWN, ^ref, :process, ^pid, _reason}
+
+    assert request(client, port, "b") == "1:b"
+    :sys.resume(partition)
+  end
+
   test "returning {:error, reason, state} calls handle_error" do
     {_server, port} = start_server()
 
@@ -124,5 +145,51 @@ defmodule Heliostat.HandlerTest do
     send(pid, {:push, "pushed"})
 
     assert {:ok, {_, ^port, "pushed"}} = UDP.recv(client, 0, 1000)
+  end
+
+  # Packets only move the idle deadline; the timer armed for the first one
+  # finds the deadline moved and waits for the time left
+  test "a session that keeps getting packets outlives its first timeout" do
+    {_server, port} = start_server(session_timeout: 150)
+    client = client()
+
+    for n <- 1..5 do
+      assert request(client, port, "a") == "#{n}:a"
+      Process.sleep(60)
+    end
+
+    refute_received {:handler, _, :timeout}
+    assert_receive {:handler, _, :timeout}, 500
+  end
+
+  test "{:persistent, ms} changes the timeout for every packet after it" do
+    {_server, port} = start_server(session_timeout: 5_000)
+    client = client()
+
+    :ok = UDP.send(client, {{127, 0, 0, 1}, port}, "persist")
+    assert request(client, port, "a") == "1:a"
+
+    # A one-shot timeout would be back to 5 s after "a"
+    assert_receive {:handler, _, :timeout}, 500
+  end
+
+  test "{:persistent, :infinity} ends the idle timeout" do
+    {server, port} = start_server(session_timeout: 50)
+    client = client()
+
+    :ok = UDP.send(client, {{127, 0, 0, 1}, port}, "forever")
+    Process.sleep(200)
+
+    refute_received {:handler, _, :timeout}
+    assert sessions(server) == 1
+    assert request(client, port, "a") == "1:a"
+  end
+
+  test "returning {:error, :timeout, state} ends the session as a timeout" do
+    {_server, port} = start_server()
+
+    :ok = UDP.send(client(), {{127, 0, 0, 1}, port}, "timeout")
+
+    assert_receive {:handler, _, :timeout}
   end
 end

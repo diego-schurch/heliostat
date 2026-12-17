@@ -92,10 +92,12 @@ defmodule Heliostat.Receiver do
 
   # Finds the session registered under a key:
   #   find_handler(config, {{1, 2, 3, 4}, 5000}) #=> {:ok, pid} | :error
-  # A packet for a session that has ended is dropped, as datagrams allow
+  # A packet for a session that has ended is dropped, as datagrams allow.
+  # The Registry drops a dead session's key only once it handles the DOWN,
+  # so a dead pid counts as no session: a new one can register over it.
   defp find_handler(config, key) do
     case Registry.lookup(config.session_registry, key) do
-      [{pid, _}] -> {:ok, pid}
+      [{pid, _}] -> if Process.alive?(pid), do: {:ok, pid}, else: :error
       [] -> :error
     end
   end
