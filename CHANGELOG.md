@@ -45,7 +45,7 @@ Thousand Island but for UDP.
   session each packet belongs to (or answer it, or drop it), and optional
   session callbacks for a protocol run inside each session
 - `Heliostat.Transports.UDP`, the default, which also serves Unix datagram
-  sockets
+  sockets (`ifaddr: {:local, path}`; `:port` is ignored for them)
 - `Heliostat.Transports.DTLS`: DTLS 1.2 through HeDTLS, an optional
   dependency. Cookies before any session starts, the handshake and
   retransmissions inside the session, `:handshake_timeout` for clients

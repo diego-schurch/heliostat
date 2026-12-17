@@ -57,6 +57,32 @@ defmodule Heliostat.Transports.UDPTest do
     assert {:ok, {{:local, _}, 0, "hello"}} = UDP.recv(server, 0, 1000)
   end
 
+  # Heliostat's default port is 4000, and OTP refuses any port but 0 for a
+  # Unix socket, so a server given a path and no :port must still start
+  test "a Unix socket ignores the port" do
+    path =
+      Path.join(System.tmp_dir!(), "heliostat_port_#{System.unique_integer([:positive])}.sock")
+
+    on_exit(fn -> File.rm(path) end)
+
+    assert {:ok, socket} = UDP.open_socket(4000, ifaddr: {:local, path})
+    assert {:ok, {{:local, _}, 0}} = UDP.sockname(socket)
+  end
+
+  test "a server on a Unix socket starts with the default port" do
+    path =
+      Path.join(System.tmp_dir!(), "heliostat_default_#{System.unique_integer([:positive])}.sock")
+
+    on_exit(fn -> File.rm(path) end)
+
+    start_supervised!(
+      {Heliostat,
+       handler_module: Heliostat.TestHandler, transport_options: [ifaddr: {:local, path}]}
+    )
+
+    assert File.exists?(path)
+  end
+
   test "receives large datagrams whole" do
     {:ok, server} = UDP.open_socket(0, [])
     {:ok, {_, port}} = UDP.sockname(server)

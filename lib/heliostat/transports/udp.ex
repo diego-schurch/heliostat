@@ -29,15 +29,22 @@ defmodule Heliostat.Transports.UDP do
     [mode: :binary]
   end
 
-  # Opens a socket on the port with the resolved options:
-  #   open_socket(1234, recbuf: 65_536) #=> {:ok, socket}
+  # Opens a socket on the port with the resolved options. A Unix socket has
+  # no port, and OTP accepts only 0 for one, so the port is ignored there:
+  #   open_socket(1234, recbuf: 65_536)                 #=> {:ok, socket}
+  #   open_socket(4000, ifaddr: {:local, "/tmp/a.sock"}) #=> {:ok, socket}
   @impl Transport
   @spec open_socket(:inet.port_number(), options()) :: Transport.on_socket_open()
   def open_socket(port, user_options) do
-    # A socket file left by a previous run makes the bind fail with :eaddrinuse
-    user_options |> Transport.unix_path() |> Transport.remove_socket_file()
+    case Transport.unix_path(user_options) do
+      nil ->
+        :gen_udp.open(port, Transport.resolve_options(__MODULE__, user_options))
 
-    :gen_udp.open(port, Transport.resolve_options(__MODULE__, user_options))
+      path ->
+        # A socket file left by a previous run makes the bind fail with :eaddrinuse
+        Transport.remove_socket_file(path)
+        :gen_udp.open(0, Transport.resolve_options(__MODULE__, user_options))
+    end
   end
 
   # Closes the socket, and removes its file for a Unix socket
