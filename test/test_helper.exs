@@ -49,4 +49,70 @@ defmodule Heliostat.TestHandler do
   defp report(state, event), do: send(state[:test_pid], {:handler, self(), event})
 end
 
+defmodule Heliostat.TestCerts do
+  @moduledoc false
+  # Certificates for the DTLS tests, made once per test run with P-256 keys:
+  #
+  #   server()       -> the :dtls options for the server (cert and key)
+  #   client()       -> :ssl options for a client certificate the server can trust
+  #   client_roots() -> the CA certificates that issued client()
+  #   server_roots() -> the CA certificates a client trusts the server with
+  #   other_client() -> :ssl options for a certificate from an unrelated CA
+
+  def server, do: get().server
+  def server_roots, do: get().server_roots
+  def client, do: get().client
+  def client_roots, do: get().client_roots
+  def other_client, do: get().other_client
+
+  # Made under a global lock, so async tests that start together share one set
+  #   get() #=> %{server: [cert: der, key: {:ECPrivateKey, ...}], ...}
+  defp get do
+    case :persistent_term.get(__MODULE__, nil) do
+      nil -> :global.trans({__MODULE__, self()}, &make_once/0)
+      certs -> certs
+    end
+  end
+
+  # Makes the certificates unless another test just did
+  #   make_once() #=> %{server: ..., client: ...}
+  defp make_once do
+    case :persistent_term.get(__MODULE__, nil) do
+      nil ->
+        %{server_config: server, client_config: client} = generate()
+        %{client_config: other} = generate()
+        {key_type, key_der} = server[:key]
+
+        certs = %{
+          server: [cert: server[:cert], key: :public_key.der_decode(key_type, key_der)],
+          # The server's :cacerts are the client chain's roots, and the reverse
+          server_roots: client[:cacerts],
+          client: Keyword.take(client, [:cert, :key]),
+          client_roots: server[:cacerts],
+          other_client: Keyword.take(other, [:cert, :key])
+        }
+
+        :persistent_term.put(__MODULE__, certs)
+        certs
+
+      certs ->
+        certs
+    end
+  end
+
+  # One server chain and one client chain, each with its own root
+  #   generate() #=> %{server_config: [...], client_config: [...]}
+  defp generate do
+    ec = [key: {:namedCurve, :secp256r1}, digest: :sha256]
+
+    :public_key.pkix_test_data(%{
+      server_chain: %{root: ec, peer: ec},
+      client_chain: %{root: ec, peer: ec}
+    })
+  end
+end
+
+# The DTLS client in tests is OTP's own
+{:ok, _} = Application.ensure_all_started(:ssl)
+
 ExUnit.start()

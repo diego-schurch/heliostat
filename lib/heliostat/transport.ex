@@ -2,7 +2,8 @@ defmodule Heliostat.Transport do
   @moduledoc """
   The behaviour a transport implements, plus helpers shared by transports.
 
-  Heliostat ships `Heliostat.Transports.UDP`.
+  Heliostat ships `Heliostat.Transports.UDP`, and `Heliostat.Transports.DTLS`
+  when the optional `he_dtls` dependency is present.
   Every transport works the same way: the server's sockets receive every
   client's packets, receivers ask `c:route/3` which session each packet
   belongs to, and the session handles it.
@@ -71,14 +72,19 @@ defmodule Heliostat.Transport do
     `c:Heliostat.Handler.handle_session/2` runs
   * `{:timer, ms}` - call `c:session_timer/1` after `ms`, replacing any
     earlier timer; `{:timer, :cancel}` cancels it
-  * `:closed` - the client closed the session
+  * `{:closed, reason}` - the session ends, after any datagrams before it
+    are sent. `:peer_closed` (the client closed it) and `:local_closed` (the
+    protocol closed it) reach `c:Heliostat.Handler.handle_close/2`;
+    `{:error, reason}` reaches `c:Heliostat.Handler.handle_error/3` as
+    `{:handshake, reason}` before `:established` and `{:protocol, reason}`
+    after, like an error from `c:session_recv/2`
   """
   @type action() ::
           {:send, iodata()}
           | {:data, binary()}
           | :established
           | {:timer, non_neg_integer() | :cancel}
-          | :closed
+          | {:closed, :peer_closed | :local_closed | {:error, term()}}
 
   @typedoc "Returned by `c:session_recv/2` and `c:session_timer/1`."
   @type on_session_event() :: {:ok, [action()], protocol()} | {:error, term()}
