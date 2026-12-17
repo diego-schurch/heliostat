@@ -4,7 +4,9 @@ defmodule Heliostat.TestHandler do
   # the process in the `:test_pid` handler option.
   #
   # Special packets: "close" returns {:close, state}, "error" returns
-  # {:error, :boom, state}, "short" sets a 50ms timeout for the next packet only.
+  # {:error, :boom, state}, "short" sets a 50ms timeout for the next packet only,
+  # "persist" sets a 50ms timeout for good, "forever" sets no timeout for good,
+  # and "timeout" returns {:error, :timeout, state}.
 
   use Heliostat.Handler
 
@@ -21,6 +23,9 @@ defmodule Heliostat.TestHandler do
   def handle_packet("error", _session, state), do: {:error, :boom, state}
 
   def handle_packet("short", _session, state), do: {:continue, state, 50}
+  def handle_packet("persist", _session, state), do: {:continue, state, {:persistent, 50}}
+  def handle_packet("forever", _session, state), do: {:continue, state, {:persistent, :infinity}}
+  def handle_packet("timeout", _session, state), do: {:error, :timeout, state}
 
   def handle_packet(data, session, state) do
     count = state.count + 1

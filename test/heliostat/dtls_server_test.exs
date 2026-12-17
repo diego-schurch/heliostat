@@ -245,11 +245,25 @@ defmodule Heliostat.DTLSServerTest do
     {:ok, client} = connect(port)
     assert request(client, "a") == "1:a"
 
-    :ok = :ssl.send(client, "close")
+    # Active before sending: the close_notify can come back before a
+    # setopts/2 that runs after the send, which then fails with :closed
     :ok = :ssl.setopts(client, active: :once)
+    :ok = :ssl.send(client, "close")
 
     assert_receive {:ssl_closed, ^client}, 2_000
     assert_receive {:handler, _, :close}
+  end
+
+  test "a DTLS config that HeDTLS refuses keeps the server from starting" do
+    opts = [
+      port: 0,
+      transport_module: DTLS,
+      transport_options: [dtls: [certfile: "/no/such/cert.pem", keyfile: "/no/such/key.pem"]],
+      handler_module: Heliostat.TestHandler
+    ]
+
+    assert {:error, reason} = start_supervised({Heliostat, opts}, id: make_ref())
+    assert inspect(reason) =~ ":dtls"
   end
 
   test "an idle session times out" do
